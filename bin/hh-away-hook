@@ -86,6 +86,8 @@ protected_one() {  # protected_one <canonical path>: 0 when Claude Code's settin
   # ssh's folder: known_hosts and keys decide whom a session trusts and as whom it signs in (the config is not read for a listed host: -F none)
   case "$p" in "$h/.ssh"|"$h/.ssh/"*) P_WHY="ssh's folder (~/.ssh: keys, known hosts, config) cannot be changed from an away session"; return 0 ;; esac
   # a team.json names every agent's process: hivehouse's own scripts write it from their code, never a session's tools (the hub's too)
+  # a repository's, a worktree's and the user's git config decide where a remote name points (hh-push pushes to "a configured remote")
+  case "$p" in */.git/config|*/.git/config.worktree|*/.git/worktrees/*/config.worktree|*/.git/hooks|*/.git/hooks/*|"$h/.gitconfig"|"$h/.config/git/config") P_WHY="a git config file or hook (they decide where a remote's name points and what runs on a push) cannot be changed from an away session"; return 0 ;; esac
   case "$p" in */"$HH_STATE_DIR"/team.json) P_WHY="a team's team.json is written by hivehouse's own scripts, never through a session's tools"; return 0 ;; esac
   # a team's agent folders (session.json feeds the resume of a woken session; context.json and rotate-asked.json steer the Stop hook): agents only read
   # there, hivehouse's own scripts write it, and the handoffs folder stays writable
@@ -323,6 +325,41 @@ fs_unpack_check() {  # fs_unpack_check <tar|unzip|ditto> <cwd> <word>...: where 
     m=${m#./}; while [ "${m#/}" != "$m" ]; do m=${m#/}; done; while [ "${m%/}" != "$m" ]; do m=${m%/}; done; [ -n "$m" ] || continue
     fs_mapped "$d/$m" && deny "$c would unpack $m onto a protected path under ${dir:-$cwd}: $P_WHY"
   done < <(printf '%s\n' "$list")
+  return 0
+}
+# git_remote_check <word>...: the words of one segment from the command word git on. A marked session may not change what a remote name means (the
+# owner's push= allowance lets hh-push push to "a configured remote"): no `git remote add|set-url|rename|remove|rm`, no `git config` that is not a read, and no
+# `git -c` that sets an alias, a remote or a url rewrite for the call.
+git_remote_check() {
+  local w prev="" sub="" i=0 rd="" rest=() a
+  shift   # the word git itself
+  for w in "$@"; do
+    i=$((i + 1))
+    case "$prev" in
+      skip) prev=""; continue ;;
+      c) case "$w" in alias.*|remote.*|url.*|Alias.*|Remote.*|Url.*|ALIAS.*|REMOTE.*|URL.*) deny "git -c $w is refused while the owner is away: it would change what a remote or an alias means for the call" ;; esac; prev=""; continue ;;
+    esac
+    case "$w" in
+      -c) prev=c ;;
+      -C|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env) prev=skip ;;
+      --config-env=*) deny "git --config-env is refused while the owner is away" ;;
+      -*) ;;
+      *) sub=$w; rest=("${@:$((i + 1))}"); break ;;
+    esac
+  done
+  case "$sub" in
+    remote) for w in ${rest[@]+"${rest[@]}"}; do case "$w" in -*) continue ;; esac
+        case "$w" in add|set-url|rename|remove|rm) deny "git remote $w is refused while the owner is away: a remote's address decides where hh-push sends a commit" ;; esac; break; done ;;
+    config)
+      for a in ${rest[@]+"${rest[@]}"}; do
+        case "$a" in
+          --get|--get-all|--get-regexp|--list|-l) rd=1 ;;
+          --show-origin|--show-scope|--global|--local|--system|--worktree|--null|-z|--name-only|--includes|--no-includes) ;;
+          -*) deny "git config $a is refused while the owner is away: only a read (--get, --get-all, --get-regexp, --list, --show-origin, --show-scope) is allowed" ;;
+        esac
+      done
+      [ -n "$rd" ] || deny "git config without a read flag is refused while the owner is away (it would set or edit a value): use --get, --get-all, --get-regexp or --list" ;;
+  esac
   return 0
 }
 fs_git_check() {  # fs_git_check <cwd> <word>...: a git command that rewrites the working tree acts on the repo of -C or the cwd; that repo may not be, or hold, Claude Code's or hivehouse's own files
@@ -894,6 +931,14 @@ bash_text() {  # bash_text <command text> <cwd>: the rules for a command; a scri
       scp|sftp) deny "$cmdw is not allowed while the owner is away" ;;
       claude) deny "starting Claude by hand is not allowed from an away session; hh-spawn and hh-hub start sessions" ;;
     esac
+    if [ "$cmdw" = git ]; then
+      local -a gw=(); seen=""
+      for tok in ${ws[@]+"${ws[@]}"}; do
+        [ -n "$seen" ] || { case "$tok" in *=*) continue ;; esac; [ "$(bn "$tok")" != git ] || seen=1; [ -n "$seen" ] || continue; }
+        gw+=("$tok")
+      done
+      git_remote_check ${gw[@]+"${gw[@]}"}
+    fi
     if [ "$cmdw" = hh-hub ]; then   # rotate, self and context act on the hub's own pane and prompt; a start with no arguments starts or attaches a hub
       hs=""; hn=0; hseen=""
       for tok in ${ws[@]+"${ws[@]}"}; do
