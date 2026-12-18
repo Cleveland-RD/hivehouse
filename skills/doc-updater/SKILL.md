@@ -60,7 +60,7 @@ For each documentation file, check whether the code changes affect anything the 
 - **Configuration** — Were config files, schemas, or settings changed?
 - **Examples or code snippets** — Are embedded code examples now incorrect?
 
-Be thorough but precise. Only flag docs that are genuinely affected — do not flag docs for trivial or unrelated changes.
+Flag only docs the change actually affects; skip trivial or unrelated changes.
 
 ### Step 4: Present Findings
 
