@@ -61,6 +61,7 @@ USAGE="usage: hh-hub init
        hh-hub continue <project> [--still <s>] [--max-wait <s>]
        hh-hub dialog <project> [<agent>[@<team root>]]
        hh-hub window <project> <agent>[@<team root>] <tokens>   (sets the agent's context window in its team.json record; the hub only)
+       hh-hub goal <project>                          (stdin: one line, /goal <text>; typed into the project's recorded orchestrator pane when it is idle; the hub only)
        hh-hub away --until <time> [--mcp-allow <list>] [--remote-allow <ssh hosts>] [--tools <list>] [--chrome] [--peers <session names>] [--push <name/*,...>] [--no-hook] [--allow (reserved)]
        hh-hub away-args                               (the hub's away start, one item per line: env NAME=value, then arg <item>)
        hh-hub back
@@ -1166,6 +1167,41 @@ run)
     > "$rf"
   unlock
   finish "$root" "$name" runs ;;
+
+goal)
+  # types one /goal line into the project's RECORDED orchestrator pane. The line comes from stdin (the away hook reads a quoted argument as a
+  # command), one line that starts with "/goal ", no control character, at most 1000 characters. The orchestrator must be running as its
+  # team.json records it (pane id, pane pid and start time, its Claude's pid and start time: orch_state, the check rotation and run make), and
+  # the pane must be idle with an empty prompt and no dialog right now: nothing is waited for, and nothing is typed otherwise.
+  name="${1:-}"; [ $# -eq 1 ] && [ -n "$name" ] || hh_die 64 "$USAGE"
+  gline=$(cat; printf x); gline=${gline%x}
+  case "$gline" in *$'\n') gline=${gline%$'\n'} ;; esac   # exactly one trailing newline
+  case "$gline" in *$'\n'*) hh_die 4 "hh-hub goal types one line: stdin held more than one" ;; esac
+  case "$gline" in "/goal "?*) ;; *) hh_die 4 "hh-hub goal types only a line that starts with '/goal ' and has text after it" ;; esac
+  case "$gline" in *[[:cntrl:]]*) hh_die 4 "hh-hub goal: the line has a control character" ;; esac
+  [ "${#gline}" -le 1000 ] || hh_die 4 "hh-hub goal: the line is at most 1000 characters (this one has ${#gline})"
+  root=$(hub_root) || exit $?
+  only_the_marked_hub "$root" goal
+  need_project "$root" "$name"
+  orch_state "$root" "$name" "$HOME_DIR"
+  case "$O_STATE" in
+    running) ;;
+    unregistered) hh_die 4 "$name's orchestrator is running as $O_NAME but is not registered with hivehouse, so its pane is not a recorded one: nothing was typed" ;;
+    *) hh_die 4 "$name has no running orchestrator as hivehouse recorded it ($O_STATE): nothing was typed" ;;
+  esac
+  entry=$(hh_self_entry "$O_ROOT")
+  gsocket=$(printf '%s' "$entry" | jq -r '.socket // empty'); gpane=$(printf '%s' "$entry" | jq -r '.pane // empty')
+  [ -n "$gpane" ] || hh_die 4 "$name's orchestrator has no pane recorded: nothing was typed"
+  gtext=$(hh_pane_text "$gpane" "$gsocket"); [ -n "$gtext" ] || hh_die 4 "pane $gpane ($name) cannot be read: nothing was typed"
+  printf '%s\n' "$gtext" | hh_pane_idle_text; rc=$?
+  case "$rc" in
+    0) ;;
+    3) hh_die 5 "a question is on the screen of pane $gpane ($name): answer it there; nothing was typed" ;;
+    *) hh_die 5 "pane $gpane ($name) is busy or its prompt is not empty; nothing was typed, try again when it is idle" ;;
+  esac
+  hh_team_agent_is "$O_ROOT" "$O_AGENT" || hh_die 4 "pane $gpane is no longer $name's orchestrator as recorded: nothing was typed"   # the identity again, just before the keys
+  type_line "$gpane" "$gline" "$gsocket"
+  echo "$gpane" ;;
 
 window)
   # the hub's way to fix a window that reads wrong (hh-context says "assumed", or the level is far off): the one team.json writer, under its lock
