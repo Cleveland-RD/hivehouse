@@ -69,36 +69,41 @@ canon() {  # canon <path> <cwd>: absolute, ~ and $HOME expanded, dot segments co
 # P_WHY is why the last path asked about is refused (set by protected_one and protected): the refusal says it.
 P_WHY="Claude Code's settings, hook and plugin files cannot be changed from an away session"
 protected_one() {  # protected_one <canonical path>: 0 when Claude Code's settings, hook files, plugins or MCP config, the hub's records or a team.json
-  local p="$1" b="${1##*/}" d="${1%/*}" c h r
+  local p b d c h r hub state
+  # a case-insensitive file system (macOS) reaches the same file by .GIT/CONFIG or ~/.SSH: everything is compared in lower case
+  p=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]'); b=${p##*/}; d=${p%/*}
   P_WHY="Claude Code's settings, hook and plugin files cannot be changed from an away session"
-  fs_init; c=$PC; h=$PH
+  fs_init; c=$PCL; h=$PHL; hub=$HUBL; state=$STATEL; r=$PRL
   [ "$p" = "$h/.claude.json" ] || [ "$p" = "$c/.claude.json" ] && return 0
   case "$b" in settings*.json) { [ "$d" = "$c" ] || [ "${d##*/}" = .claude ]; } && return 0 ;; esac
   case "$b" in .mcp.json|hooks.json) return 0 ;; esac
   case "$p" in "$c/plugins"|"$c/plugins/"*|"$c/hooks"|"$c/hooks/"*|*/.claude/hooks/*) return 0 ;; esac
-  [ -z "$PR" ] || { r=$PR; case "$p" in "$r"|"$r/"*) return 0 ;; esac; }
+  [ -z "$PR" ] || case "$p" in "$r"|"$r/"*) return 0 ;; esac
   # the hub's records (hub.json is the identity away_hub_caller checks and the hub a SendMessage resolves by pid; projects.json lists what
   # may get bypass): only the hub's own session writes them, and any other marked session is refused
   if [ "$PROJ_REAL" != "$HUB" ]; then
-    case "$p" in "$HUB/$HH_HUB_DIR"|"$HUB/$HH_HUB_DIR/"*)
+    case "$p" in "$hub/$HH_HUB_DIR"|"$hub/$HH_HUB_DIR/"*)
       P_WHY="the hub's records ($HH_HUB_DIR) can be changed only by the hub's own session, never by an agent's or an orchestrator's"; return 0 ;; esac
   fi
   # ssh's folder: known_hosts and keys decide whom a session trusts and as whom it signs in (the config is not read for a listed host: -F none)
   case "$p" in "$h/.ssh"|"$h/.ssh/"*) P_WHY="ssh's folder (~/.ssh: keys, known hosts, config) cannot be changed from an away session"; return 0 ;; esac
   # a team.json names every agent's process: hivehouse's own scripts write it from their code, never a session's tools (the hub's too)
   # a repository's, a worktree's and the user's git config decide where a remote name points (hh-push pushes to "a configured remote")
-  case "$p" in */.git/config|*/.git/config.worktree|*/.git/worktrees/*/config.worktree|*/.git/hooks|*/.git/hooks/*|"$h/.gitconfig"|"$h/.config/git/config") P_WHY="a git config file or hook (they decide where a remote's name points and what runs on a push) cannot be changed from an away session"; return 0 ;; esac
-  case "$p" in */"$HH_STATE_DIR"/team.json) P_WHY="a team's team.json is written by hivehouse's own scripts, never through a session's tools"; return 0 ;; esac
+  case "$p" in */.git/config|*/.git/config.worktree|*/.git/worktrees/*/config.worktree|*/.git/worktrees/*/commondir|*/.git/worktrees/*/gitdir|*/.git/hooks|*/.git/hooks/*|"$h/.gitconfig"|"$h/.config/git/config") P_WHY="a git config file or hook (they decide where a remote's name points and what runs on a push) cannot be changed from an away session"; return 0 ;; esac
+  case "$p" in */"$state"/team.json) P_WHY="a team's team.json is written by hivehouse's own scripts, never through a session's tools"; return 0 ;; esac
   # a team's agent folders (session.json feeds the resume of a woken session; context.json and rotate-asked.json steer the Stop hook): agents only read
   # there, hivehouse's own scripts write it, and the handoffs folder stays writable
-  case "$p" in */"$HH_STATE_DIR"/team|*/"$HH_STATE_DIR"/team/*) P_WHY="a team's agent folders (${HH_STATE_DIR}/team) are written by hivehouse's own scripts, never through a session's tools"; return 0 ;; esac
+  case "$p" in */"$state"/team|*/"$state"/team/*) P_WHY="a team's agent folders (${HH_STATE_DIR}/team) are written by hivehouse's own scripts, never through a session's tools"; return 0 ;; esac
   return 1
 }
+PCL=""; PHL=""; PRL=""; HUBL=""; STATEL=""
+lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 PC=""; PH=""; PR=""; FS_ROOTS=(); FS_NG=0; FS_GLOBAL=""   # FS_GLOBAL=1: fs_hit leaves out the project's own state folders (a folder that merely holds a project is no hit)
 fs_init() {  # the canonical config dir, home and plugin root, and the fixed roots a rm, mv or copy may not be at or above: resolved once per call
   [ -z "$PC" ] || return 0
   PC=$(canon "$CONF" /); PH=$(canon "$HOME" /)
   [ -z "${CLAUDE_PLUGIN_ROOT:-}" ] || PR=$(canon "$CLAUDE_PLUGIN_ROOT" /)
+  PCL=$(lc "$PC"); PHL=$(lc "$PH"); PRL=$(lc "$PR"); HUBL=$(lc "$HUB"); STATEL=$(lc "$HH_STATE_DIR")
   FS_ROOTS=("$PC" "$PH/.claude" "$PH/.claude.json" "$PH/.ssh" "$HUB/$HH_HUB_DIR")
   [ -z "$PR" ] || FS_ROOTS+=("$PR")
   FS_NG=${#FS_ROOTS[@]}   # the roots above are Claude Code's and hivehouse's own; the project's state folders follow
@@ -189,6 +194,7 @@ fs_write_check() {  # fs_write_check <command> <cwd> <word>...: the words after 
   local cmd=$1 cwd=$2 w ddash="" tflag="" tdir="" link="" n d dest src
   local -a ops=() srcs=()
   shift 2
+  [ "$cmd" != link ] || cmd=ln   # link(1) makes a hard link, which is a way to a protected file's contents: held to the ln rule
   for w in "$@"; do
     if [ -n "$tflag" ]; then tdir=$w; tflag=""; continue; fi
     if [ -z "$ddash" ]; then
@@ -1010,7 +1016,7 @@ bash_text() {  # bash_text <command text> <cwd>: the rules for a command; a scri
       [ -n "$kf$kro" ] || deny "ssh-keygen without -f would make a key at its default path under ~/.ssh, which cannot be changed from an away session"
     fi
     # a write into a protected file by a command that writes
-    case "$cmdw" in cp|mv|rm|ln|install|rsync|unlink|rmdir|shred|find|curl|wget|tar|unzip|ditto|git)   # A14, A18: the words after the command word
+    case "$cmdw" in cp|mv|rm|ln|link|install|rsync|unlink|rmdir|shred|find|curl|wget|tar|unzip|ditto|git)   # A14, A18: the words after the command word
       nx=""; seen=""; local -a fw=()
       for tok in ${ws[@]+"${ws[@]}"}; do
         [ -n "$seen" ] || { case "$tok" in *=*) continue ;; esac; [ "$(bn "$tok")" != "$cmdw" ] || seen=1; continue; }

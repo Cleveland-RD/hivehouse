@@ -205,6 +205,21 @@ ERR=$(cd "$proj" && HH_AWAY_BYPASS=1 HH_AWAY_HUB="$hubr" "$SB2/hh-push" up "$h2"
 SB3="$T_TMP/nohome-bin"; rm -rf "$SB3"; cp -R "$RUNBIN" "$SB3"; sed -i.bak 's/NFSHomeDirectory/NoSuchKey/; s/-f6)/-f99)/' "$SB3/hh-lib.sh"; rm -f "$SB3/hh-lib.sh.bak"
 ERR=$(cd "$proj" && HH_AWAY_BYPASS=1 HH_AWAY_HUB="$hubr" "$SB3/hh-push" up "$h2" dias/a7 2>&1 >/dev/null); RC=$?
 [ "$RC" -eq 4 ] && ok "an account home that cannot be read refuses" || bad "no home: exit $RC [$ERR]"; assert_contains "...saying so" "$ERR" "home folder"; gone dias/a7
+# T1: a push queued while the file was valid and run after it expired is still refused (a present file guards, valid or not)
+mkfile "dias/*" "$((NOW + 4))"
+ERR=$(cd "$proj" && bash -c "( sleep 6; env -u HH_AWAY_BYPASS '$HP' up '$h2' main ) & wait" 2>&1 >/dev/null); sleep 1
+[ -z "$(tip main)" ] && ok "T1: a detached push run after the file expired pushed nothing to main" || bad "T1: main landed after expiry"
+ERR=$(cd "$proj" && env -u HH_AWAY_BYPASS "$HP" up "$h2" dias/t1 2>&1 >/dev/null); RC=$?
+[ "$RC" -eq 4 ] && ok "T1: an expired file refuses even an allowed branch" || bad "T1: exit $RC [$ERR]"; assert_contains "...saying the away file is expired and how to go on" "$ERR" "hh-hub back"
+mkfile "dias/*"; chmod 666 "$F"; ERR=$(cd "$proj" && env -u HH_AWAY_BYPASS "$HP" up "$h2" dias/t1b 2>&1 >/dev/null); RC=$?; chmod 644 "$F"
+[ "$RC" -eq 4 ] && ok "T1: an invalid file (writable by anyone) refuses every push" || bad "T1b: exit $RC [$ERR]"
+mkfile "dias/*"
+# B2: a worktree whose commondir was pointed at another repository is no worktree of the listed home
+WTD=$(ls -d "$proj/.git/worktrees/"* | head -1); cp "$WTD/commondir" "$T_TMP/commondir.good"
+printf '%s\n' "$unl/.git" > "$WTD/commondir"
+refused "a listed worktree whose commondir names another repository" "$T_TMP/wt-ok" up "$h1" dias/b2 "cannot be proved"
+cp "$T_TMP/commondir.good" "$WTD/commondir"
+push "$T_TMP/wt-ok" up "$h1" dias/b2ok; [ "$RC" -eq 0 ] && ok "(the real commondir pushes again)" || bad "real commondir: exit $RC [$ERR]"
 # a usage error under the file is a refusal, not a usage error
 ERR=$(cd "$proj" && "$HP" 2>&1 >/dev/null); assert_status "no arguments while the file is in force is a refusal" $? 4
 

@@ -98,6 +98,11 @@ hh_repo_home() {  # hh_repo_home <dir>: the home of the repository <dir> is the 
   case "$back" in /*) ;; *) back="$gd/$back" ;; esac
   b=$(cd -P "${back%/.git}" 2>/dev/null && pwd -P) || return 1
   [ "$b" = "$d" ] || return 1
+  # the worktree's commondir must lead to the home's own .git: a changed commondir makes git use another repository's refs, config and remotes
+  IFS= read -r back < "$gd/commondir" || [ -n "$back" ] || return 1
+  case "$back" in /*) ;; *) back="$gd/$back" ;; esac
+  b=$(cd -P "$back" 2>/dev/null && pwd -P) || return 1
+  [ "$b" = "$home/.git" ] || return 1
   printf '%s\n' "$home"
 }
 hh_team_roots() {  # hh_team_roots <home>: the home, then each worktree of its repository with $HH_STATE_DIR/team.json, one per line
@@ -1319,12 +1324,16 @@ hh_env_refuse() {
   done
   return 0
 }
-# hh_push_guarded: 0 when hh-push must apply the away checks to this caller: a valid delegate file for this user is in force (whoever calls, a detached
+# hh_push_guarded: 0 when hh-push must apply the away checks to this caller: this user's delegate file is present (valid, expired or not) (whoever calls, a detached
 # process with no Claude above it included, and the owner's own call), or the call is marked; 2 when it cannot be told; 1 otherwise (nothing changes).
 hh_push_guarded() {
-  local m
+  local m f
+  # the file's PRESENCE guards, valid or not: a push queued while the file was valid and run after it expired is still away's, and an unreadable file is no licence
   hh_jq_resolve
-  if [ -n "$HH_JQ" ] && hh_delegate_mine >/dev/null 2>&1; then return 0; fi
+  if [ -n "$HH_JQ" ]; then
+    HH_DR_ABSENT=""; hh_delegate_mine >/dev/null 2>&1
+    [ "${HH_DR_ABSENT:-}" = 1 ] || return 0   # hh_delegate_read sets it only when there is no file at all; any failure before the read leaves it empty: guarded
+  else f=$(hh_delegate_path) && { [ -e "$f" ] || [ -L "$f" ]; } && return 0; fi
   hh_away_marked; m=$?
   return "$m"
 }
@@ -1357,7 +1366,7 @@ hh_push_never() {  # hh_push_never <branch>: 0 when the branch is one hh-push ne
 hh_push_away_check() {
   local branch="$1" lc e seg hub d top home name h abs hit=""
   HH_PUSH_WHY=""
-  hh_delegate_mine || { HH_PUSH_WHY="the owner's delegate file is not valid: $HH_DELEGATE_WHY"; return 1; }
+  hh_delegate_mine || { HH_PUSH_WHY="the owner's away file is expired or not valid ($HH_DELEGATE_WHY): every push is refused until the owner runs hh-hub back, or renews it with hh-hub away"; return 1; }
   [ -n "${HH_AWAY_HUB:-}" ] && hub=$(cd -P "$HH_AWAY_HUB" 2>/dev/null && pwd -P) || { HH_PUSH_WHY="the session's hub (HH_AWAY_HUB) cannot be read"; return 1; }
   [ "$hub" = "$HH_DG_HUB" ] || { HH_PUSH_WHY="the delegate file names another hub than this session's"; return 1; }
   [ -n "$HH_DG_PUSH" ] || { HH_PUSH_WHY="the owner's delegate file allows no push (push= is empty)"; return 1; }

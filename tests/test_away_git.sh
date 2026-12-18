@@ -58,6 +58,19 @@ for c in "cp /tmp/x $proj/.git/config" "mv /tmp/x $proj/.git/config" "tee $proj/
          "cp /tmp/x $proj/.git/config.worktree" "ln -sf /tmp/x $proj/.git/config" "rm $proj/.git/config" "echo x >> $proj/.git/config" "cd $proj/.git && tee config"; do
   denied "a Bash writer is refused: $c" "$c"
 done
+echo "-- a case-insensitive file system reaches the same file by another spelling"
+for f in "$proj/.git/CONFIG" "$proj/.GIT/config" "$proj/.git/Hooks/pre-push" "$proj/.git/Config.Worktree" "$H/.GITCONFIG" "$H/.Config/Git/Config" "$H/.SSH/config" "$H/.Claude.json" "$proj/.git/WORKTREES/wt/COMMONDIR"; do
+  for t in Write Edit; do run "$(fileop "$t" "$f")"; [ "$RC" -eq 2 ] && ok "$t is refused on $f" || bad "$t on $f: exit $RC [$ERR]"; done
+done
+for c in "tee -a $proj/.git/CONFIG" "tee $H/.SSH/config" "cp /tmp/x $H/.SSH/authorized_keys" "rm $proj/.GIT/config"; do denied "a Bash writer is refused: $c" "$c"; done
+echo "-- a worktree's commondir and gitdir decide which repository git uses"
+for f in "$proj/.git/worktrees/wt/commondir" "$proj/.git/worktrees/wt/gitdir"; do run "$(fileop Write "$f")"; [ "$RC" -eq 2 ] && ok "Write is refused on $f" || bad "Write on $f: exit $RC [$ERR]"; done
+denied "tee on a commondir is refused" "tee $proj/.git/worktrees/wt/commondir"
+echo "-- link(1) is a hard link: held to the ln rule"
+denied "link of the repository's config is refused" "link $proj/.git/config /tmp/hl-$$"
+denied "link of ~/.ssh/config is refused" "link $H/.ssh/config /tmp/hl2-$$"
+denied "link onto a protected destination is refused" "link /tmp/x $proj/.git/config"
+allowed "link of ordinary files is fine" "link /tmp/x /tmp/y-$$"
 allowed "reading the config is fine" "cat $proj/.git/config"
 allowed "grep on the config is fine" "grep url $proj/.git/config"
 cd /; t_teardown; t_done
