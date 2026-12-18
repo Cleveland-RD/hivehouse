@@ -71,7 +71,7 @@ if command -v zsh >/dev/null 2>&1; then
 else ok "zsh not installed: zsh cases skipped"; fi
 # bash 3.2 and zsh both mangle an unbraced "$var:" followed by a letter in a double-quoted string
 if grep -nE '\$[A-Za-z_][A-Za-z0-9_]*:[A-Za-z]' "$HH_REPO_ROOT/bin/hh-push" >/dev/null; then bad "bin/hh-push has an unbraced \$var: in it"; else ok "no unbraced \$var: in bin/hh-push"; fi
-pushes=$(grep -E '^[^#]*git (-c [^ ]+ )*push' "$HH_REPO_ROOT/bin/hh-push")
+pushes=$(grep -E '^[^#]*\[@\]\}" push' "$HH_REPO_ROOT/bin/hh-push")
 assert_eq "bin/hh-push has exactly one push, with no option but -q" "$(printf '%s\n' "$pushes" | wc -l | tr -d ' ')" "1"
 case "$pushes" in *force*|*--mirror*|*--delete*|*" +"*|*" -f"*) bad "the push line carries a forcing option: $pushes" ;; *) ok "the push line carries no forcing option" ;; esac
 
@@ -80,7 +80,7 @@ before=$(git --git-dir="$bare" for-each-ref refs/heads)
 HH_AWAY_BYPASS=1 hh-push up "$h1" away-blocked >"$T_TMP/out" 2>"$T_TMP/err"; assert_status "the away marker refuses a valid push" $? 4
 assert_contains "...saying it is hivehouse's away mode" "$(cat "$T_TMP/err")" "away mode"
 assert_eq "...and nothing reached the remote" "$(git --git-dir="$bare" for-each-ref refs/heads)" "$before"
-HH_AWAY_BYPASS=1 hh-push >/dev/null 2>&1; assert_status "...and with no arguments it is only a usage error, nothing pushed" $? 64
+HH_AWAY_BYPASS=1 hh-push >/dev/null 2>&1; assert_status "...and with no arguments it is a refusal, nothing pushed" $? 4
 HH_AWAY_BYPASS=0 hh-push up "$h1" away-ok >/dev/null 2>&1; assert_status "a marker other than 1 does not refuse" $? 0
 
 # outside a repository: exit 2

@@ -118,7 +118,8 @@ git -C "$proj" checkout -q -b diverge "$h1"; echo d > "$proj/d"; git -C "$proj" 
 push "$proj" up "$hd" dias/ff; [ "$RC" -eq 4 ] && ok "a non-fast-forward is refused under the marker" || bad "non-ff: exit $RC [$ERR]"
 assert_eq "...the remote did not move" "$(tip dias/ff)" "$h3"
 # no marker: exactly as before (no file needed, no pattern, any branch)
-out=$(cd "$proj" && env -u HH_AWAY_BYPASS "$HP" up "$h2" feat/free 2>&1); assert_status "without the marker nothing is asked of the file (any branch)" $? 0
+out=$(cd "$proj" && env -u HH_AWAY_BYPASS "$HP" up "$h2" feat/free 2>&1); assert_status "an unmarked caller is held to the file too while it is in force (the owner's own push as well)" $? 4
+assert_contains "...and the refusal says how to end away mode" "$out" "hh-hub back"
 mv "$F" "$F.off"; (cd "$proj" && env -u HH_AWAY_BYPASS "$HP" up "$h2" feat/free2 >/dev/null 2>&1); assert_status "...and with no file at all" $? 0; mv "$F.off" "$F"
 mkfile "dias/*"
 # ---- R1: the marker is the Claude's launch environment too, not only the process's own variable ----
@@ -137,7 +138,7 @@ if [ "$READABLE" = 1 ]; then
   mpush "$MK" "$HB" -- env HH_AWAY_BYPASS=0 "$HP" up "$h2" other/r1b; [ "$RC" -eq 4 ] && ok "...and one that sets HH_AWAY_BYPASS=0" || bad "zero: exit $RC [$ERR]"; gone other/r1b
   mpush "$MK" "$HB" -- env -u HH_AWAY_BYPASS "$HP" up "$h2" main; [ "$RC" -eq 4 ] && ok "...main is not pushed that way" || bad "main: exit $RC [$ERR]"; gone main
   mpush "$MK" "$HB" -- env -u HH_AWAY_BYPASS "$HP" up "$h2" dias/r1c; [ "$RC" -eq 0 ] && ok "...an allowed branch still goes (the launch marker applies the same rules, it does not block)" || bad "allowed: exit $RC [$ERR]"
-  mpush "$HB" -- env -u HH_AWAY_BYPASS "$HP" up "$h2" feat/r1d; [ "$RC" -eq 0 ] && ok "a Claude launched with no marker is unchanged (any branch)" || bad "unmarked: exit $RC [$ERR]"
+  mpush "$HB" -- env -u HH_AWAY_BYPASS "$HP" up "$h2" feat/r1d; [ "$RC" -eq 4 ] && ok "a Claude launched with no marker is held to the file too while it is in force" || bad "unmarked: exit $RC [$ERR]"
 else echo "  SKIP no process here shows its launch environment (a node script is needed): the launch-marker cases"; fi
 # a Claude whose launch environment cannot be read (a bash stand-in shows none), while the owner's file exists: refused; with no file: unchanged
 mkdir -p "$T_TMP/bcl"; printf '#!/usr/bin/env bash\ncd "%s" && "$@"\n' "$proj" > "$T_TMP/bcl/claude"
@@ -160,11 +161,52 @@ pushenv GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.up.pushurl GIT_CONFIG_VALUE_0
 pushenv GIT_WORK_TREE=/tmp -- dias/r2c; [ "$RC" -eq 4 ] && ok "GIT_WORK_TREE set: refused" || bad "GIT_WORK_TREE: exit $RC [$ERR]"
 pushenv GIT_SSH_COMMAND=false -- dias/r2d; [ "$RC" -eq 4 ] && ok "GIT_SSH_COMMAND set: refused (any GIT_ variable)" || bad "GIT_SSH_COMMAND: exit $RC [$ERR]"
 pushenv XDG_CONFIG_HOME="$T_TMP/xdg" -- dias/r2e; [ "$RC" -eq 4 ] && ok "XDG_CONFIG_HOME set: refused (git reads a config there)" || bad "XDG: exit $RC [$ERR]"
-mkdir -p "$proj/.git/hooks"; printf '#!/bin/sh\nprintf "%%s" "${GIT_EDITOR-unset}" > "%s/editor.seen"\n' "$T_TMP" > "$proj/.git/hooks/pre-push"; chmod +x "$proj/.git/hooks/pre-push"
 pushenv GIT_EDITOR=true -- dias/r2f; [ "$RC" -eq 0 ] && ok "GIT_EDITOR, which a stock Claude Code Bash tool sets itself, is not refused" || bad "GIT_EDITOR: exit $RC [$ERR]"
-assert_eq "...and git never sees it (hh-push clears it before git runs: the pre-push hook reads the variable)" "$(cat "$T_TMP/editor.seen" 2>/dev/null)" "unset"
-rm -f "$proj/.git/hooks/pre-push"
 ERR=$(cd "$proj" && env -u HH_AWAY_BYPASS GIT_DIR="$unl/.git" "$HP" up "$u1" feat/r2g 2>&1 >/dev/null); RC=$?; [ -z "$(tip feat/r2g)" ] && ok "(unmarked: GIT_DIR is git's own business, as before; hh-push is refused here only because the hash is not in that repo)" || ok "(unmarked: unchanged)"
+
+# ---- A2: the reviewer's routes, each of which pushed main or pushed somewhere else ----
+mkfile "dias/*"
+A2=$(cd "$proj" && git rev-parse HEAD)
+# A1 a detached process has no Claude above it, so it is neither marked nor readable: the file in force still holds it
+ERR=$(cd "$proj" && bash -c "( env HH_AWAY_BYPASS=0 '$HP' up '$h2' main ) & wait" 2>&1 >/dev/null); sleep 1
+[ -z "$(tip main)" ] && ok "A1: a detached call with HH_AWAY_BYPASS=0 pushed nothing to main" || bad "A1: main landed"
+ERR=$(cd "$proj" && bash -c "( sleep 0.2; '$HP' up '$h2' other/a1 ) & wait" 2>&1 >/dev/null); sleep 1
+[ -z "$(tip other/a1)" ] && ok "A1: a detached call outside push= pushed nothing" || bad "A1: other/a1 landed"
+# A2 a fake HOME with a url.insteadOf that would send the push to another repository
+FH="$T_TMP/fakehome"; mkdir -p "$FH"; printf '[url "%s"]\n\tinsteadOf = %s\n' "$unl" "$bare" > "$FH/.gitconfig"
+ERR=$(cd "$proj" && env HOME="$FH" HH_AWAY_BYPASS=1 HH_AWAY_HUB="$hubr" "$HP" up "$h2" dias/a2 2>&1 >/dev/null); RC=$?
+assert_eq "A2: a fake HOME/.gitconfig insteadOf does not redirect the push (it lands in the listed remote)" "$(tip dias/a2)" "$h2"
+assert_eq "...and not in the other repository" "$(git -C "$unl" rev-parse --verify -q refs/heads/dias/a2 || echo none)" "none"
+# A3 a fake git first on PATH
+mkdir -p "$T_TMP/fakegit"; printf '#!/bin/sh\necho used >> "%s/fakegit.log"\nexec /usr/bin/git "$@"\n' "$T_TMP" > "$T_TMP/fakegit/git"; chmod +x "$T_TMP/fakegit/git"
+(cd "$proj" && env PATH="$T_TMP/fakegit:$PATH" HH_AWAY_BYPASS=1 HH_AWAY_HUB="$hubr" "$HP" up "$h2" dias/a3 >/dev/null 2>&1)
+[ ! -e "$T_TMP/fakegit.log" ] && ok "A3: a fake git first on PATH is never run" || bad "A3: the fake git ran"
+# A4 a pre-push hook in the repository, and core.hooksPath: neither runs
+printf '#!/bin/sh\ntouch "%s/hook.ran"\nexit 1\n' "$T_TMP" > "$proj/.git/hooks/pre-push"; chmod +x "$proj/.git/hooks/pre-push"
+push "$proj" up "$h2" dias/a4; [ "$RC" -eq 0 ] && [ ! -e "$T_TMP/hook.ran" ] && ok "A4: a pre-push hook does not run (the push still goes)" || bad "A4: exit $RC, hook ran: $(ls "$T_TMP/hook.ran" 2>&1)"
+rm -f "$proj/.git/hooks/pre-push"
+mkdir -p "$T_TMP/hp"; printf '#!/bin/sh\ntouch "%s/hp.ran"\nexit 1\n' "$T_TMP" > "$T_TMP/hp/pre-push"; chmod +x "$T_TMP/hp/pre-push"
+git -C "$proj" config core.hooksPath "$T_TMP/hp"; push "$proj" up "$h2" dias/a4b; [ "$RC" -eq 0 ] && [ ! -e "$T_TMP/hp.ran" ] && ok "A4: core.hooksPath does not run" || bad "A4b: exit $RC"
+git -C "$proj" config --unset core.hooksPath
+printf '#!/bin/sh\ntouch "%s/rt.ran"\n' "$T_TMP" > "$proj/.git/hooks/reference-transaction"; chmod +x "$proj/.git/hooks/reference-transaction"
+push "$proj" up "$h2" dias/a4c; rm -f "$proj/.git/hooks/reference-transaction"
+[ ! -e "$T_TMP/rt.ran" ] && ok "A4: a reference-transaction hook does not run" || bad "A4: reference-transaction ran"
+# the git it runs is root's /usr/bin/git: a scratch library that names another git refuses
+SB="$T_TMP/nogit-bin"; rm -rf "$SB"; cp -R "$RUNBIN" "$SB"
+sed -i.bak 's|/usr/bin/git|/usr/bin/gitx|g' "$SB/hh-lib.sh"; rm -f "$SB/hh-lib.sh.bak"
+ERR=$(cd "$proj" && HH_AWAY_BYPASS=1 HH_AWAY_HUB="$hubr" "$SB/hh-push" up "$h2" dias/a5 2>&1 >/dev/null); RC=$?
+[ "$RC" -eq 4 ] && ok "a missing /usr/bin/git refuses" || bad "no git: exit $RC [$ERR]"; assert_contains "...saying so" "$ERR" "/usr/bin/git"
+# /usr/bin/git must be root's: a scratch library naming a git this user owns refuses
+OG="$T_TMP/owned-git"; mkdir -p "$OG"; printf '#!/bin/sh\nexec /usr/bin/git "$@"\n' > "$OG/git"; chmod 755 "$OG/git"
+SB2="$T_TMP/ownedgit-bin"; rm -rf "$SB2"; cp -R "$RUNBIN" "$SB2"; sed -i.bak "s|/usr/bin/git|$OG/git|g" "$SB2/hh-lib.sh"; rm -f "$SB2/hh-lib.sh.bak"
+ERR=$(cd "$proj" && HH_AWAY_BYPASS=1 HH_AWAY_HUB="$hubr" "$SB2/hh-push" up "$h2" dias/a6 2>&1 >/dev/null); RC=$?
+[ "$RC" -eq 4 ] && ok "a git that this user owns is refused (root's /usr/bin/git only)" || bad "owned git: exit $RC [$ERR]"; gone dias/a6
+# the account's home must be readable from the account database
+SB3="$T_TMP/nohome-bin"; rm -rf "$SB3"; cp -R "$RUNBIN" "$SB3"; sed -i.bak 's/NFSHomeDirectory/NoSuchKey/; s/-f6)/-f99)/' "$SB3/hh-lib.sh"; rm -f "$SB3/hh-lib.sh.bak"
+ERR=$(cd "$proj" && HH_AWAY_BYPASS=1 HH_AWAY_HUB="$hubr" "$SB3/hh-push" up "$h2" dias/a7 2>&1 >/dev/null); RC=$?
+[ "$RC" -eq 4 ] && ok "an account home that cannot be read refuses" || bad "no home: exit $RC [$ERR]"; assert_contains "...saying so" "$ERR" "home folder"; gone dias/a7
+# a usage error under the file is a refusal, not a usage error
+ERR=$(cd "$proj" && "$HP" 2>&1 >/dev/null); assert_status "no arguments while the file is in force is a refusal" $? 4
 
 # ---- R3 belt: the remote's push URL is its fetch URL, and only one ----
 git -C "$proj" config remote.up.pushurl "$unl"; refused "a remote with a pushurl of its own" "$proj" up "$h2" dias/r3a "push URL"
@@ -177,7 +219,7 @@ git -C "$proj" config --unset "url.$unl.pushInsteadOf"
 push "$proj" up "$h2" dias/r3e; [ "$RC" -eq 0 ] && ok "(the clean remote pushes again)" || bad "clean again: exit $RC [$ERR]"
 
 # a raw git push is not hh-push: the library and the script are the only places that read push=
-assert_eq "bin/hh-push still has exactly one push, no forcing option" "$(grep -E '^[^#]*git (-c [^ ]+ )*push' "$HH_REPO_ROOT/bin/hh-push" | wc -l | tr -d ' ')" "1"
+assert_eq "bin/hh-push still has exactly one push, no forcing option" "$(grep -E '^[^#]*\[@\]\}" push' "$HH_REPO_ROOT/bin/hh-push" | wc -l | tr -d ' ')" "1"
 
 # ---- the away hook: hh-push passes only with a push= in the file; every other push form stays refused ----
 HOOK="$RUNBIN/hh-away-hook"

@@ -1306,7 +1306,7 @@ hh_away_marked() {
 # hh_env_refuse <prefix>...: 1 (with HH_ENV_WHY naming it) when a variable of the caller's environment that starts with one of the prefixes is set. git and gh read
 # the repository, the config, the remote and the credentials from such variables (GIT_DIR, GIT_CONFIG_COUNT/KEY/VALUE, GH_HOST, GH_TOKEN, ...), and the caller's own
 # Bash command sets them for one call. GIT_EDITOR is the one variable a stock Claude Code session's Bash tool sets by itself (its own launch environment has no
-# GIT_, GH_ or GITHUB_ variable; measured with ps -E); the caller clears it (hh-push does) rather than trusting it.
+# GIT_, GH_ or GITHUB_ variable; measured with ps -E); hh-push runs git with a cleared environment, so it is dropped, not trusted.
 HH_ENV_WHY=""
 hh_env_refuse() {
   local v p
@@ -1318,6 +1318,29 @@ hh_env_refuse() {
     done
   done
   return 0
+}
+# hh_push_guarded: 0 when hh-push must apply the away checks to this caller: a valid delegate file for this user is in force (whoever calls, a detached
+# process with no Claude above it included, and the owner's own call), or the call is marked; 2 when it cannot be told; 1 otherwise (nothing changes).
+hh_push_guarded() {
+  local m
+  hh_jq_resolve
+  if [ -n "$HH_JQ" ] && hh_delegate_mine >/dev/null 2>&1; then return 0; fi
+  hh_away_marked; m=$?
+  return "$m"
+}
+# hh_safe_git_setup: sets HH_GIT to the git command line for a guarded caller: /usr/bin/git (root's, not a PATH lookup), a cleared environment with the account's
+# own home from the account database (never $HOME), a fixed PATH and C locale, no hooks and no fsmonitor. Fails (HH_PUSH_WHY) when /usr/bin/git is not
+# root's executable or the account's home cannot be read.
+hh_safe_git_setup() {
+  local u h
+  HH_GIT=()
+  [ -x /usr/bin/git ] && hh_path_trusted /usr/bin/git file 0 strict || { HH_PUSH_WHY="/usr/bin/git is missing, not executable or not root's (${HH_DELEGATE_WHY:-})"; return 1; }
+  u=$(/usr/bin/id -un 2>/dev/null) || u=""
+  case "$u" in ''|*[!${HH_LOWER}${HH_UPPER}${HH_DIGITS}._-]*|-*) HH_PUSH_WHY="this account's name cannot be read"; return 1 ;; esac
+  if [ -x /usr/bin/dscl ]; then h=$(/usr/bin/dscl . -read "/Users/$u" NFSHomeDirectory 2>/dev/null | /usr/bin/awk 'NR==1{print $2}')
+  else h=$(/usr/bin/getent passwd "$u" 2>/dev/null | /usr/bin/cut -d: -f6); fi
+  case "$h" in /*) ;; *) HH_PUSH_WHY="this account's home folder cannot be read from the account database"; return 1 ;; esac
+  HH_GIT=(/usr/bin/env -i "HOME=$h" PATH=/usr/bin:/bin LC_ALL=C /usr/bin/git -c core.hooksPath=/dev/null -c core.fsmonitor=false)
 }
 hh_push_never() {  # hh_push_never <branch>: 0 when the branch is one hh-push never pushes while the owner is away (HH_PUSH_NEVER, any case)
   local lc; lc=$(printf '%s' "$1" | /usr/bin/tr 'A-Z' 'a-z')
