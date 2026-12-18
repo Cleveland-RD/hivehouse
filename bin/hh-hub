@@ -61,7 +61,7 @@ USAGE="usage: hh-hub init
        hh-hub continue <project> [--still <s>] [--max-wait <s>]
        hh-hub dialog <project> [<agent>[@<team root>]]
        hh-hub window <project> <agent>[@<team root>] <tokens>   (sets the agent's context window in its team.json record; the hub only)
-       hh-hub goal <project>                          (stdin: one line, /goal <text>; typed into the project's recorded orchestrator pane when it is idle; the hub only)
+       hh-hub type <project> [<agent>[@<team root>]]   (stdin: one line, a slash command or text; typed into the recorded pane of the project's orchestrator or that agent when it is idle; the hub only)
        hh-hub away --until <time> [--mcp-allow <list>] [--remote-allow <ssh hosts>] [--tools <list>] [--chrome] [--peers <session names>] [--push <name/*,...>] [--no-hook] [--allow (reserved)]
        hh-hub away-args                               (the hub's away start, one item per line: env NAME=value, then arg <item>)
        hh-hub back
@@ -540,6 +540,16 @@ dialog_target() {
 type_line() { hh_tmux_on "${3:-}" send-keys -t "$1" -l "$2"; hh_tmux_on "${3:-}" send-keys -t "$1" Enter; }   # type_line <pane> <fixed line> [socket]
 overnight_line() { printf '/%s:overnight Task %s: read %s. It came from the owner through %s.' "$PLUGIN" "$1" "$2" "$3"; }   # overnight_line <task id> <task file> <hub name>
 
+type_text_check() {  # type_text_check <text>: refuses (exit 4) a line hh-hub type will not type; independent of the locale
+  local LC_ALL=C t=$1
+  [ -n "${t//[[:space:]]/}" ] || hh_die 4 "hh-hub type: the line is empty"
+  case "$t" in *$'\n'*) hh_die 4 "hh-hub type types one line: stdin held more than one" ;; esac
+  case "$t" in *[[:cntrl:]]*) hh_die 4 "hh-hub type: the line has a control character (C0 or DEL)" ;; esac
+  printf '%s' "$t" | /usr/bin/iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || hh_die 4 "hh-hub type: the line is not valid UTF-8"
+  case "$t" in *$'\302'[$'\200'-$'\237']*) hh_die 4 "hh-hub type: the line has a C1 control character" ;; esac
+  case "$t" in *$'\342\200'[$'\250\251']*) hh_die 4 "hh-hub type: the line has a line or paragraph separator (U+2028, U+2029)" ;; esac
+  [ "${#t}" -le 1000 ] || hh_die 4 "hh-hub type: the line is at most 1000 bytes (this one has ${#t})"
+}
 seal_hub() {  # seal_hub <hub root>: takes group and others' write off $HH_HUB_DIR/ and all inside it, which this user owns
   chmod -R go-w "$1/$HH_HUB_DIR" || hh_die 4 "cannot take group and others' write off $1/$HH_HUB_DIR"
 }
@@ -1168,40 +1178,57 @@ run)
   unlock
   finish "$root" "$name" runs ;;
 
-goal)
-  # types one /goal line into the project's RECORDED orchestrator pane. The line comes from stdin (the away hook reads a quoted argument as a
-  # command), one line that starts with "/goal ", no control character, at most 1000 characters. The orchestrator must be running as its
-  # team.json records it (pane id, pane pid and start time, its Claude's pid and start time: orch_state, the check rotation and run make), and
-  # the pane must be idle with an empty prompt and no dialog right now: nothing is waited for, and nothing is typed otherwise.
-  name="${1:-}"; [ $# -eq 1 ] && [ -n "$name" ] || hh_die 64 "$USAGE"
-  gline=$(cat; printf x); gline=${gline%x}
-  case "$gline" in *$'\n') gline=${gline%$'\n'} ;; esac   # exactly one trailing newline
-  case "$gline" in *$'\n'*) hh_die 4 "hh-hub goal types one line: stdin held more than one" ;; esac
-  case "$gline" in "/goal "?*) ;; *) hh_die 4 "hh-hub goal types only a line that starts with '/goal ' and has text after it" ;; esac
-  case "$gline" in *[[:cntrl:]]*) hh_die 4 "hh-hub goal: the line has a control character" ;; esac
-  [ "${#gline}" -le 1000 ] || hh_die 4 "hh-hub goal: the line is at most 1000 characters (this one has ${#gline})"
+type)
+  # types one line into the project's RECORDED orchestrator pane, or into the pane of a recorded team agent of that project. The line comes from stdin (the
+  # away hook reads a quoted argument as a command): a slash command (/goal, /doctor ...) or plain text, one line, at most 1000 bytes, no control character,
+  # valid UTF-8, nothing empty. The session must be running as team.json records it (pane id, pane pid and start time, its Claude's pid and start time), the
+  # pane must be idle (still, an empty prompt, no dialog, no working line) within 10 seconds, and the Enter is sent only when the text arrived in the prompt.
+  name="${1:-}"; agent="${2:-}"; [ $# -ge 1 ] && [ $# -le 2 ] && [ -n "$name" ] || hh_die 64 "$USAGE"
+  tline=$(cat; printf x); tline=${tline%x}
+  case "$tline" in *$'\n') tline=${tline%$'\n'} ;; esac   # exactly one trailing newline
+  type_text_check "$tline"
   root=$(hub_root) || exit $?
-  only_the_marked_hub "$root" goal
+  # a process with no Claude above it (detached: `( hh-hub type ... ) &`, setsid, nohup) cannot show who started it: refused while the owner is away
+  hh_claude_ancestor >/dev/null || { ! away_now "$root" || hh_die 4 "hh-hub type: no Claude session is above this process (a detached call), so the caller cannot be proved to be the hub while the owner is away: nothing was typed"; }
+  only_the_marked_hub "$root" type
   need_project "$root" "$name"
   orch_state "$root" "$name" "$HOME_DIR"
-  case "$O_STATE" in
-    running) ;;
-    unregistered) hh_die 4 "$name's orchestrator is running as $O_NAME but is not registered with hivehouse, so its pane is not a recorded one: nothing was typed" ;;
-    *) hh_die 4 "$name has no running orchestrator as hivehouse recorded it ($O_STATE): nothing was typed" ;;
-  esac
-  entry=$(hh_self_entry "$O_ROOT")
-  gsocket=$(printf '%s' "$entry" | jq -r '.socket // empty'); gpane=$(printf '%s' "$entry" | jq -r '.pane // empty')
-  [ -n "$gpane" ] || hh_die 4 "$name's orchestrator has no pane recorded: nothing was typed"
-  gtext=$(hh_pane_text "$gpane" "$gsocket"); [ -n "$gtext" ] || hh_die 4 "pane $gpane ($name) cannot be read: nothing was typed"
-  printf '%s\n' "$gtext" | hh_pane_idle_text; rc=$?
+  if [ -z "$agent" ] || { [ -n "$O_AGENT" ] && [ "$agent" = "$O_AGENT" ]; }; then
+    case "$O_STATE" in
+      running) ;;
+      unregistered) hh_die 4 "$name's orchestrator is running as $O_NAME but is not registered with hivehouse, so its pane is not a recorded one: nothing was typed" ;;
+      *) hh_die 4 "$name has no running orchestrator as hivehouse recorded it ($O_STATE): nothing was typed" ;;
+    esac
+    entry=$(hh_self_entry "$O_ROOT"); tr=$O_ROOT; tname=$O_AGENT
+  else
+    find_agent "$name" "$agent"; entry=$F_ENTRY; tr=$F_ROOT; tname=$F_NAME
+    hh_team_agent_is "$tr" "$tname" || hh_die 4 "$tname is not running as hivehouse recorded it: nothing was typed"
+  fi
+  tsocket=$(printf '%s' "$entry" | jq -r '.socket // empty'); tpane=$(printf '%s' "$entry" | jq -r '.pane // empty')
+  [ -n "$tpane" ] || hh_die 4 "$tname has no pane recorded: nothing was typed"
+  wait_idle "$tpane" 2 10 "$tsocket"; rc=$?
   case "$rc" in
     0) ;;
-    3) hh_die 5 "a question is on the screen of pane $gpane ($name): answer it there; nothing was typed" ;;
-    *) hh_die 5 "pane $gpane ($name) is busy or its prompt is not empty; nothing was typed, try again when it is idle" ;;
+    3) hh_die 5 "a question is on the screen of pane $tpane ($tname): answer it there; nothing was typed" ;;
+    *) hh_die 5 "pane $tpane ($tname) is busy or its prompt is not empty; nothing was typed, try again when it is idle" ;;
   esac
-  hh_team_agent_is "$O_ROOT" "$O_AGENT" || hh_die 4 "pane $gpane is no longer $name's orchestrator as recorded: nothing was typed"   # the identity again, just before the keys
-  type_line "$gpane" "$gline" "$gsocket"
-  echo "$gpane" ;;
+  ttext=$(hh_pane_text "$tpane" "$tsocket")
+  if printf '%s\n' "$ttext" | hh_pane_working_seconds >/dev/null; then hh_die 5 "pane $tpane ($tname) shows a working line: nothing was typed, try again when it is idle"; fi
+  hh_team_agent_is "$tr" "$tname" || hh_die 4 "pane $tpane is no longer $tname as recorded: nothing was typed"   # the identity again, just before the keys
+  hh_tmux_on "$tsocket" send-keys -t "$tpane" -l "$tline"
+  tn=0   # the screen redraws as the keys arrive: look again until the prompt holds exactly the line, at most 6 seconds
+  while :; do
+    sleep 0.3; tn=$((tn + 1))
+    ttext=$(hh_pane_text "$tpane" "$tsocket")
+    printf '%s\n' "$ttext" | hh_pane_idle_text; rc=$?
+    tbox=$(printf '%s\n' "$ttext" | hh_pane_prompt_line | LC_ALL=C sed -E $'s/\xc2\xa0/ /g; s/^(\xe2\x94\x82| )*(\xe2\x9d\xaf|>)//; s/^ *//; s/ *(\xe2\x94\x82)? *$//')
+    [ "$rc" -ne 3 ] && [ "$tbox" != "$tline" ] && [ "$tn" -lt 20 ] || break
+  done
+  if [ "$rc" -eq 3 ] || [ "$tbox" != "$tline" ]; then
+    hh_die 5 "pane $tpane ($tname): the text did not arrive in the prompt as sent (or a question is on the screen), so no Enter was sent; the text may be left in the prompt box"
+  fi
+  hh_tmux_on "$tsocket" send-keys -t "$tpane" Enter
+  echo "$tpane" ;;
 
 window)
   # the hub's way to fix a window that reads wrong (hh-context says "assumed", or the level is far off): the one team.json writer, under its lock

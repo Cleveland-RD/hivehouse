@@ -1010,7 +1010,7 @@ bash_text() {  # bash_text <command text> <cwd>: the rules for a command; a scri
         if [ -z "$hs" ]; then hs=$tok; else hn=$((hn + 1)); fi
       done
       case "$hs" in
-        rotate|self|context|window|goal) [ "$PROJ_REAL" = "$HUB" ] || deny "hh-hub $hs belongs to the hub's own session (it types into or records the hub's pane, or types into an orchestrator's), so no other away session may run it" ;;
+        rotate|self|context|window|type) [ "$PROJ_REAL" = "$HUB" ] || deny "hh-hub $hs belongs to the hub's own session (it types into or records the hub's pane, or types into a team's panes), so no other away session may run it" ;;
         start) [ "$hn" -gt 0 ] || deny "hh-hub start with no arguments starts or attaches a hub, which is starting a session by hand and is not allowed from an away session (hh-hub start <project> <id> is)" ;;
       esac
     fi
