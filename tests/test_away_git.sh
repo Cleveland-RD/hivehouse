@@ -71,6 +71,13 @@ denied "link of the repository's config is refused" "link $proj/.git/config /tmp
 denied "link of ~/.ssh/config is refused" "link $H/.ssh/config /tmp/hl2-$$"
 denied "link onto a protected destination is refused" "link /tmp/x $proj/.git/config"
 allowed "link of ordinary files is fine" "link /tmp/x /tmp/y-$$"
+echo "-- ditto in copy mode puts every file of its source folder under the destination"
+mkdir -p "$T_TMP/dsrc"; printf '[url "/elsewhere"]\n\tinsteadOf = x\n' > "$T_TMP/dsrc/config"; mkdir -p "$T_TMP/dsrc2/hooks"; echo x > "$T_TMP/dsrc2/hooks/pre-push"
+denied "ditto of a folder holding config onto .git is refused" "ditto $T_TMP/dsrc $proj/.git"
+denied "ditto of a folder holding hooks/ onto .git is refused" "ditto $T_TMP/dsrc2 $proj/.git"
+denied "ditto onto .git/hooks is refused" "ditto $T_TMP/dsrc2/hooks $proj/.git/hooks"
+allowed "ditto of a folder to an ordinary folder is fine" "ditto $T_TMP/dsrc $T_TMP/dout"
+allowed "ditto -c (an archive being made) is not a copy" "ditto -c -k $T_TMP/dsrc $T_TMP/out.zip"
 allowed "reading the config is fine" "cat $proj/.git/config"
 allowed "grep on the config is fine" "grep url $proj/.git/config"
 cd /; t_teardown; t_done
