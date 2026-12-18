@@ -244,6 +244,11 @@ hh_delegate_read "$DFILE" "$ME" "$NOW" >/dev/null; assert_status "...and the fil
 assert_eq "...with the list exposed" "$HH_DR_PUSH" "dias/*,team-a/*"
 assert_contains "...the text names the patterns and says what is refused" "$out" "Pushes allowed while away: hh-push (and only hh-push) may push a branch matching dias/*,team-a/*, never main, master, qa, qa-postgres, tenancy-lightsail, prod, production or staging"
 assert_contains "...and that a raw git push stays refused" "$out" "a raw git push stays refused"
+# the never-list it prints is the one in hh-lib.sh (HH_PUSH_NEVER), not a copy: a scratch bin with one more name shows that name
+NB="$T_TMP/never-bin"; rm -rf "$NB"; mkdir -p "$NB"; cp -R "$HH_REPO_ROOT/bin/." "$NB/"; t_plugin_beside "$NB"
+assert_eq "(the scratch bin: the list line matches once)" "$(grep -c "^HH_PUSH_NEVER=' main master " "$NB/hh-lib.sh")" "1"
+sed -i.bak "s/^HH_PUSH_NEVER=' main master /HH_PUSH_NEVER=' zzz-never main master /" "$NB/hh-lib.sh"; rm -f "$NB/hh-lib.sh.bak"
+out=$(cd "$H" && "$NB/hh-hub" away --until +1h --push 'dias/*'); assert_contains "the printed never-list is read from HH_PUSH_NEVER" "$out" "never zzz-never, main, master, qa, qa-postgres, tenancy-lightsail, prod, production or staging, to a configured remote"
 out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h --push 'dias/*' --no-hook --tools Workflow); assert_status "--push among other options" $? 0
 assert_contains "...written as the last line before the file" "$out" "tools=Workflow peers= hook=off push=dias/\\* | sudo tee"
 out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h); assert_contains "no --push: the text says no push is allowed" "$out" "No push is allowed while away"

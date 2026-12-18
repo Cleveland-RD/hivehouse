@@ -6,7 +6,14 @@ set -u
 HH_BIN=${0%/*}; [ "$HH_BIN" != "$0" ] || HH_BIN=.   # parameter expansion, never dirname: under -p a function is ignored, an executable on PATH is not
 . "$HH_BIN/hh-lib.sh"
 # Under the away marker hh-push pushes only a branch the owner's root-owned delegate file allows (push=, never the HH_PUSH_NEVER branches; see
-# hh_push_away_check in hh-lib.sh); without the marker nothing changes.
+# hh_push_away_check in hh-lib.sh); without the marker nothing changes. The marker is the process's own variable OR the launch environment of its Claude
+# (hh_away_marked): the hook lets this script through for the owner's allowance, so this script is the guard and trusts nothing the caller's Bash sets.
+hh_away_marked; marked=$?
+[ "$marked" -ne 2 ] || hh_die 4 "hivehouse's away mode refuses this push: this session's launch environment cannot be read, so the away marker cannot be checked"
+if [ "$marked" -eq 0 ]; then   # before any git call: git reads GIT_DIR, GIT_CONFIG_* and the rest
+  hh_env_refuse GIT_ XDG_CONFIG_HOME || hh_die 4 "hivehouse's away mode refuses this push: $HH_ENV_WHY (unset it)"
+  unset GIT_EDITOR   # the one GIT_ variable a stock Claude Code Bash tool sets; a push needs no editor, so it is cleared, not trusted
+fi
 [ $# -ge 3 ] || hh_die 64 "usage: hh-push <remote> <40-hex hash> <branch>"
 [ $# -eq 3 ] || hh_die 4 "hh-push takes exactly three arguments; there is no way to pass options (no --force)"
 remote="$1"; hash="$2"; branch="$3"
@@ -20,8 +27,12 @@ git remote | grep -Fxq -- "$remote" || hh_die 4 "$remote is not a configured rem
 case "$branch" in ''|-*|*:*) hh_die 4 "bad branch name: $branch" ;; esac
 # the full ref is checked, not `--branch`, which would expand @{-1} to a previously checked-out branch
 git check-ref-format "refs/heads/${branch}" || hh_die 4 "not a valid branch name: $branch"
-if [ "${HH_AWAY_BYPASS:-}" = 1 ]; then
+if [ "$marked" -eq 0 ]; then
   hh_push_away_check "$branch" || hh_die 4 "hivehouse's away mode refuses this push: $HH_PUSH_WHY; tell the owner what you needed"
+  # the remote name bounds nothing by itself: its push URL must be its one fetch URL (a pushurl, a pushInsteadOf or several push URLs send the commit elsewhere)
+  fetchurl=$(git remote get-url -- "$remote" 2>/dev/null) && pushurls=$(git remote get-url --push --all -- "$remote" 2>/dev/null) \
+    && [ -n "$fetchurl" ] && [ "$pushurls" = "$fetchurl" ] \
+    || hh_die 4 "hivehouse's away mode refuses this push: $remote must have exactly one push URL, the same as its fetch URL"
 fi
 
 tip=$(git ls-remote --exit-code --heads -- "$remote" "refs/heads/${branch}" 2>/dev/null); rc=$?

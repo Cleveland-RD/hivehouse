@@ -121,6 +121,61 @@ assert_eq "...the remote did not move" "$(tip dias/ff)" "$h3"
 out=$(cd "$proj" && env -u HH_AWAY_BYPASS "$HP" up "$h2" feat/free 2>&1); assert_status "without the marker nothing is asked of the file (any branch)" $? 0
 mv "$F" "$F.off"; (cd "$proj" && env -u HH_AWAY_BYPASS "$HP" up "$h2" feat/free2 >/dev/null 2>&1); assert_status "...and with no file at all" $? 0; mv "$F.off" "$F"
 mkfile "dias/*"
+# ---- R1: the marker is the Claude's launch environment too, not only the process's own variable ----
+mkfile "dias/*"
+READABLE=0; ep=$(t_env_probe HH_PROBE=1) || ep=""
+if [ -n "$ep" ]; then t_track "$ep"; sleep 0.5; hh_env_has "$ep" HH_PROBE=1 && READABLE=1; kill "$ep" 2>/dev/null; fi
+if [ "$READABLE" = 1 ]; then
+  NC=$(t_node_claude "$proj"); NODEBIN=$(command -v node)
+  mpush() {  # mpush <launch vars...> -- <command...>: the command, run by a Claude launched with those variables; sets RC and ERR
+    local envs=(); while [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
+    ERR=$(env ${envs[@]+"${envs[@]}"} "$NODEBIN" "$NC" "$@" 2>&1 >/dev/null); RC=$?
+  }
+  gone() { [ -z "$(tip "$1")" ] && ok "...and nothing reached the remote" || bad "$1 landed"; }
+  MK="HH_AWAY_BYPASS=1"; HB="HH_AWAY_HUB=$hubr"
+  mpush "$MK" "$HB" -- env -u HH_AWAY_BYPASS "$HP" up "$h2" other/r1a; [ "$RC" -eq 4 ] && ok "a marked Claude's command that unsets HH_AWAY_BYPASS is still held to push=" || bad "unset: exit $RC [$ERR]"; gone other/r1a
+  mpush "$MK" "$HB" -- env HH_AWAY_BYPASS=0 "$HP" up "$h2" other/r1b; [ "$RC" -eq 4 ] && ok "...and one that sets HH_AWAY_BYPASS=0" || bad "zero: exit $RC [$ERR]"; gone other/r1b
+  mpush "$MK" "$HB" -- env -u HH_AWAY_BYPASS "$HP" up "$h2" main; [ "$RC" -eq 4 ] && ok "...main is not pushed that way" || bad "main: exit $RC [$ERR]"; gone main
+  mpush "$MK" "$HB" -- env -u HH_AWAY_BYPASS "$HP" up "$h2" dias/r1c; [ "$RC" -eq 0 ] && ok "...an allowed branch still goes (the launch marker applies the same rules, it does not block)" || bad "allowed: exit $RC [$ERR]"
+  mpush "$HB" -- env -u HH_AWAY_BYPASS "$HP" up "$h2" feat/r1d; [ "$RC" -eq 0 ] && ok "a Claude launched with no marker is unchanged (any branch)" || bad "unmarked: exit $RC [$ERR]"
+else echo "  SKIP no process here shows its launch environment (a node script is needed): the launch-marker cases"; fi
+# a Claude whose launch environment cannot be read (a bash stand-in shows none), while the owner's file exists: refused; with no file: unchanged
+mkdir -p "$T_TMP/bcl"; printf '#!/usr/bin/env bash\ncd "%s" && "$@"\n' "$proj" > "$T_TMP/bcl/claude"
+ERR=$(env -u HH_AWAY_BYPASS /bin/bash "$T_TMP/bcl/claude" "$HP" up "$h2" feat/r1e 2>&1 >/dev/null); RC=$?
+printf '#!/usr/bin/env bash\nsleep 30\n' > "$T_TMP/bcl/claude-probe"; mkdir -p "$T_TMP/bcl/p"; cp "$T_TMP/bcl/claude-probe" "$T_TMP/bcl/p/claude"
+/bin/bash "$T_TMP/bcl/p/claude" & bp=$!; t_track "$bp"; sleep 0.4; hh_env_has "$bp" HH_AWAY_BYPASS=1; erc=$?; kill "$bp" 2>/dev/null
+if [ "$erc" -eq 2 ]; then
+  [ "$RC" -eq 4 ] && ok "a Claude whose launch environment cannot be read, with the owner's file present: refused" || bad "unreadable: exit $RC [$ERR]"
+  assert_contains "...saying it cannot be read" "$ERR" "cannot be read"; gone feat/r1e
+else echo "  SKIP this machine shows a bash stand-in's environment: the unreadable-environment case"; fi
+mv "$F" "$F.off"; env -u HH_AWAY_BYPASS /bin/bash "$T_TMP/bcl/claude" "$HP" up "$h2" feat/r1f >/dev/null 2>&1; assert_status "...and with no delegate file the same caller is unchanged" $? 0; mv "$F.off" "$F"
+
+# ---- R2: git reads its repository, config and remote from variables the caller's Bash sets for one call ----
+pushenv() {  # pushenv <VAR=value>... -- <branch>: a marked process push with those variables; sets RC and ERR
+  local envs=(); while [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
+  ERR=$(cd "$proj" && env HH_AWAY_BYPASS=1 HH_AWAY_HUB="$hubr" ${envs[@]+"${envs[@]}"} "$HP" up "$h2" "$1" 2>&1 >/dev/null); RC=$?
+}
+pushenv GIT_DIR="$unl/.git" -- dias/r2a; [ "$RC" -eq 4 ] && ok "GIT_DIR set: refused" || bad "GIT_DIR: exit $RC [$ERR]"; assert_contains "...naming the variable" "$ERR" "GIT_DIR"; gone dias/r2a
+pushenv GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.up.pushurl GIT_CONFIG_VALUE_0="$unl" -- dias/r2b; [ "$RC" -eq 4 ] && ok "GIT_CONFIG_COUNT/KEY/VALUE set: refused" || bad "GIT_CONFIG: exit $RC [$ERR]"; gone dias/r2b
+pushenv GIT_WORK_TREE=/tmp -- dias/r2c; [ "$RC" -eq 4 ] && ok "GIT_WORK_TREE set: refused" || bad "GIT_WORK_TREE: exit $RC [$ERR]"
+pushenv GIT_SSH_COMMAND=false -- dias/r2d; [ "$RC" -eq 4 ] && ok "GIT_SSH_COMMAND set: refused (any GIT_ variable)" || bad "GIT_SSH_COMMAND: exit $RC [$ERR]"
+pushenv XDG_CONFIG_HOME="$T_TMP/xdg" -- dias/r2e; [ "$RC" -eq 4 ] && ok "XDG_CONFIG_HOME set: refused (git reads a config there)" || bad "XDG: exit $RC [$ERR]"
+mkdir -p "$proj/.git/hooks"; printf '#!/bin/sh\nprintf "%%s" "${GIT_EDITOR-unset}" > "%s/editor.seen"\n' "$T_TMP" > "$proj/.git/hooks/pre-push"; chmod +x "$proj/.git/hooks/pre-push"
+pushenv GIT_EDITOR=true -- dias/r2f; [ "$RC" -eq 0 ] && ok "GIT_EDITOR, which a stock Claude Code Bash tool sets itself, is not refused" || bad "GIT_EDITOR: exit $RC [$ERR]"
+assert_eq "...and git never sees it (hh-push clears it before git runs: the pre-push hook reads the variable)" "$(cat "$T_TMP/editor.seen" 2>/dev/null)" "unset"
+rm -f "$proj/.git/hooks/pre-push"
+ERR=$(cd "$proj" && env -u HH_AWAY_BYPASS GIT_DIR="$unl/.git" "$HP" up "$u1" feat/r2g 2>&1 >/dev/null); RC=$?; [ -z "$(tip feat/r2g)" ] && ok "(unmarked: GIT_DIR is git's own business, as before; hh-push is refused here only because the hash is not in that repo)" || ok "(unmarked: unchanged)"
+
+# ---- R3 belt: the remote's push URL is its fetch URL, and only one ----
+git -C "$proj" config remote.up.pushurl "$unl"; refused "a remote with a pushurl of its own" "$proj" up "$h2" dias/r3a "push URL"
+git -C "$proj" config --unset remote.up.pushurl
+git -C "$proj" config remote.up.pushurl "$bare"; push "$proj" up "$h2" dias/r3b; [ "$RC" -eq 0 ] && ok "a pushurl equal to the fetch URL is one push URL, the same" || bad "equal pushurl: exit $RC [$ERR]"
+git -C "$proj" config --add remote.up.pushurl "$bare"; refused "...two push URLs" "$proj" up "$h2" dias/r3c "push URL"
+git -C "$proj" config --unset-all remote.up.pushurl
+git -C "$proj" config "url.$unl.pushInsteadOf" "$bare"; refused "a pushInsteadOf that rewrites the push URL" "$proj" up "$h2" dias/r3d "push URL"
+git -C "$proj" config --unset "url.$unl.pushInsteadOf"
+push "$proj" up "$h2" dias/r3e; [ "$RC" -eq 0 ] && ok "(the clean remote pushes again)" || bad "clean again: exit $RC [$ERR]"
+
 # a raw git push is not hh-push: the library and the script are the only places that read push=
 assert_eq "bin/hh-push still has exactly one push, no forcing option" "$(grep -E '^[^#]*git (-c [^ ]+ )*push' "$HH_REPO_ROOT/bin/hh-push" | wc -l | tr -d ' ')" "1"
 

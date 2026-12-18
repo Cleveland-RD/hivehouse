@@ -1289,6 +1289,36 @@ hh_away_caller() {  # 0 the caller's Claude carries the away marker; 1 it does n
   local pid; pid=$(hh_claude_ancestor) || return 1
   hh_env_has "$pid" HH_AWAY_BYPASS=1
 }
+# hh_away_marked: 0 when this call is from a marked (away) session: the process's own HH_AWAY_BYPASS=1, OR the launch environment of its Claude (what a
+# Bash command cannot change: `unset HH_AWAY_BYPASS`, `HH_AWAY_BYPASS=0` and `env -u` reach only the process's own copy); 1 when neither says so; 2 when the Claude's
+# launch environment cannot be read while the owner's delegate file exists (the caller refuses: no proof either way is no licence).
+# An executable that is let through by the hook because of an owner's allowance calls this, and never trusts the process's variables alone.
+hh_away_marked() {
+  [ "${HH_AWAY_BYPASS:-}" != 1 ] || return 0
+  hh_away_caller; case $? in
+    0) return 0 ;;
+    2) HH_DR_ABSENT=""; hh_jq_resolve; [ -z "$HH_JQ" ] || hh_delegate_mine >/dev/null 2>&1
+       [ "${HH_DR_ABSENT:-}" = 1 ] && return 1
+       return 2 ;;
+  esac
+  return 1
+}
+# hh_env_refuse <prefix>...: 1 (with HH_ENV_WHY naming it) when a variable of the caller's environment that starts with one of the prefixes is set. git and gh read
+# the repository, the config, the remote and the credentials from such variables (GIT_DIR, GIT_CONFIG_COUNT/KEY/VALUE, GH_HOST, GH_TOKEN, ...), and the caller's own
+# Bash command sets them for one call. GIT_EDITOR is the one variable a stock Claude Code session's Bash tool sets by itself (its own launch environment has no
+# GIT_, GH_ or GITHUB_ variable; measured with ps -E); the caller clears it (hh-push does) rather than trusting it.
+HH_ENV_WHY=""
+hh_env_refuse() {
+  local v p
+  HH_ENV_WHY=""
+  for v in $(compgen -v); do
+    [ "$v" != GIT_EDITOR ] || continue
+    for p in "$@"; do
+      case "$v" in "$p"*) HH_ENV_WHY="the environment variable $v is set: git would read it instead of the repository's own settings"; return 1 ;; esac
+    done
+  done
+  return 0
+}
 hh_push_never() {  # hh_push_never <branch>: 0 when the branch is one hh-push never pushes while the owner is away (HH_PUSH_NEVER, any case)
   local lc; lc=$(printf '%s' "$1" | /usr/bin/tr 'A-Z' 'a-z')
   case "$HH_PUSH_NEVER" in *" $lc "*) return 0 ;; esac
