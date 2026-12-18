@@ -5,7 +5,8 @@
 # While the owner's delegate file is present, or the call is marked, it runs only when the file is valid and lists the project number in board=
 # (comment: any board=), the issue's repository is one of the repositories of the caller's project in the hub's projects.json (owner/name of the
 # issue URL against each repo's origin remote), and the caller has set none of GH_*, GITHUB_*. gh is a fixed absolute path run with a cleared
-# environment. Without a file and without the marker it works the same minus those checks. Exit: 0 done, 2 not inside a repository or a
+# environment. Without a file and without the marker it works the same minus those checks, the repository check included: with no delegate file there is no hub to read projects.json from, so
+# that check applies only while a file is in force. Exit: 0 done, 2 not inside a repository or a
 # lookup found nothing, 4 refused (nothing written), 5 gh failed, 64 usage.
 set -u
 HH_BIN=${0%/*}; [ "$HH_BIN" != "$0" ] || HH_BIN=.   # parameter expansion, never dirname
@@ -73,7 +74,10 @@ fl=$(gh project field-list "$num" --owner "$org" --format json 2>/dev/null) || h
 fid=$(printf '%s' "$fl" | "$JQ" -r '[.fields[]? | select(.name == "Status" and (.options? != null))][0].id // empty')
 [ -n "$fid" ] || hh_die 2 "hh-board: project $num has no single-select field named Status"
 oid=$(printf '%s' "$fl" | "$JQ" -r --arg n "$sname" '[.fields[]? | select(.name == "Status") | .options[]? | select(.name == $n)][0].id // empty')
-[ -n "$oid" ] || hh_die 4 "hh-board: '$sname' is not an existing option of the Status field of project $num (options are never created)"
+if [ -z "$oid" ]; then
+  opts=$(printf '%s' "$fl" | "$JQ" -r '[.fields[]? | select(.name == "Status") | .options[]?.name] | join(", ")' 2>/dev/null | LC_ALL=C tr -d '[:cntrl:]')
+  hh_die 4 "hh-board: '$sname' is not an existing option of the Status field of project $num (its options are: ${opts:-none}; options are never created)"
+fi
 il=$(gh project item-list "$num" --owner "$org" --format json --limit 1000 2>/dev/null) || hh_die 5 "gh could not list the items of project $num"
 iid=$(printf '%s' "$il" | "$JQ" -r --arg u "$url" '[.items[]? | select(.content.url == $u)][0].id // empty')
 [ -n "$iid" ] || hh_die 2 "hh-board: no item of project $num has $url as its content"

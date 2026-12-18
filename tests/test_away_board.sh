@@ -76,7 +76,7 @@ EXPECT="not a repository of this project"; IN=x refused "a comment on an issue o
 EXPECT="not a repository of this project"; refused "the same repository name under another owner" "$proj" status Acme 12 "https://github.com/evil/app/issues/7" Done
 EXPECT="repository"; refused "a working folder that is a repository the hub does not list as this project's" "$T_TMP" status Acme 12 "$U7" Done
 : > "$GL"; board "$proj" status Acme 12 "$U7" "Reviewing"; [ "$RC" -eq 4 ] && ok "refused: a status that is not an existing option (none is created)" || bad "no such option: exit $RC [$ERR]"
-assert_contains "...saying so" "$ERR" "not an existing option"; assert_eq "...and nothing was written" "$(grep -c 'item-edit' "$GL")" "0"
+assert_contains "...saying so" "$ERR" "not an existing option"; assert_contains "...and listing the board's options" "$ERR" "options are: Todo, In Progress, Done"; assert_eq "...and nothing was written" "$(grep -c 'item-edit' "$GL")" "0"
 : > "$GL"; board "$proj" status Acme 12 "https://github.com/Acme/app/issues/99" Done; [ "$RC" -eq 2 ] && ok "an issue that is no item of the board: nothing is written" || bad "no item: exit $RC [$ERR]"; assert_eq "...no edit" "$(grep -c 'item-edit' "$GL")" "0"
 for badu in "http://github.com/Acme/app/issues/7" "https://github.com/Acme/app/pull/7" "https://evil.example/Acme/app/issues/7" "https://github.com/Acme/app/issues/7/../8" "https://github.com/Acme/app/issues/07" "https://github.com/Acme/app/issues/x" "https://github.com/Acme/app/issues/" "Acme/app#7" "https://github.com/-x/app/issues/7" "https://github.com/Acme/../issues/7"; do
   EXPECT="issue"; refused "a bad issue URL: $badu" "$proj" status Acme 12 "$badu" Done
