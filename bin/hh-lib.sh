@@ -445,6 +445,17 @@ hh_pane_box() {  # a cleaned pane on stdin: the prompt box and what is below it 
 hh_pane_prompt_line() {  # a pane on stdin: the input line in its prompt box (the last line that starts with the prompt mark)
   hh_pane_clean | hh_pane_box | grep -E '^(│| )*(>|❯)' | tail -1
 }
+hh_prompt_squash() {  # stdin with every whitespace character and every box side (│) removed; bytes, whatever the locale
+  LC_ALL=C sed -e $'s/\xe2\x94\x82//g' -e $'s/\xc2\xa0//g' | LC_ALL=C tr -d '[:space:]'
+}
+hh_pane_prompt_text() {  # a pane on stdin: what the prompt box holds, squashed (hh_prompt_squash): from the last line that starts with the prompt mark, minus the mark, down to the box's bottom rule. Claude Code wraps a long input inside the box: the continuation lines start with two spaces and no mark, and a word-wrapped line ends in spaces
+  hh_pane_clean | hh_pane_box | perl -e '
+    my @l = <STDIN>; my $s = -1;
+    for my $i (0 .. $#l) { $s = $i if $l[$i] =~ /^(?:\xe2\x94\x82| )*(?:>|\xe2\x9d\xaf)/ }
+    exit 0 if $s < 0;
+    for my $i ($s .. $#l) { last if $i > $s && $l[$i] =~ /^\s*(?:\xe2\x94\x80){4,}/; my $t = $l[$i]; $t =~ s/^(?:\xe2\x94\x82| )*(?:>|\xe2\x9d\xaf)// if $i == $s; print $t }
+  ' | hh_prompt_squash
+}
 hh_pane_idle_text() {  # a cleaned pane on stdin: 0 an empty prompt and no dialog, 1 no empty prompt, 3 a dialog is up
   local text region p
   text=$(hh_pane_clean)   # idempotent: callers may hand it a cleaned pane or a raw one

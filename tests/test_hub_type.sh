@@ -32,7 +32,7 @@ addagent() {  # addagent <fake claude mode>: a team agent "impl" in its own pane
 screen() { tmux -S "$SB" capture-pane -p -J -S - -t "${1:-$PANE}"; }
 typed() { screen "${1:-$PANE}" | grep -c '^GOT: ' | tr -d ' '; }
 dotype() {  # dotype <stdin text, printf-style> [project] [agent]: sets RC and ERR
-  ERR=$(printf "$1" | (cd "$H" && hh-hub type "${2:-app}" ${3:+"$3"}) 2>&1 >/dev/null); RC=$?
+  ERR=$(printf -- "$1" | (cd "$H" && hh-hub type "${2:-app}" ${3:+"$3"}) 2>&1 >/dev/null); RC=$?
 }
 refuses() {  # refuses <label> <exit> <stdin> [project] [agent]: exit code, a reason, and nothing typed (in the orchestrator's pane)
   local before; before=$(typed); dotype "$3" "${4:-app}" "${5:-}"; sleep 0.5
@@ -56,6 +56,13 @@ dotype 'quotes "x" $HOME `id` ; & | <>\n'; assert_status "shell characters are t
 assert_contains "...the line arrives unchanged" "$(screen)" 'GOT: quotes "x" $HOME `id` ; & | <>'
 long="/goal $(printf 'a%.0s' $(seq 994))"; assert_eq "(the long line is exactly 1000 characters)" "${#long}" "1000"
 dotype "$long"; assert_status "a line of exactly 1000 characters is typed" "$RC" 0; sleep 1
+for dl in '- fix the failing test' '-> next' '-h' '--help me'; do
+  dotype "$dl\n"; assert_status "a line that starts with a dash is typed as text: [$dl]" "$RC" 0; sleep 1
+  assert_contains "...and arrives unchanged" "$(screen)" "GOT: $dl"
+done
+euro999=$(printf '\xe2\x82\xac%.0s' $(seq 333))   # 333 characters, 999 bytes
+dotype "$euro999\n"; assert_status "333 characters of 3 bytes (999 bytes) are typed" "$RC" 0; sleep 1
+assert_contains "...unchanged" "$(screen)" "GOT: $euro999"
 
 echo "-- the line: one line, 1000 bytes, no control character, valid UTF-8, never empty (any locale)"
 refuses "a second line" 4 'a\nb\n'
@@ -76,9 +83,13 @@ refuses "a truncated multibyte character" 4 'a\xe2\x80\n'
 refuses "a line of 1001 characters" 4 "${long}a"
 refuses "empty stdin" 4 ''
 refuses "a line of spaces" 4 '   \n'
-wide=$(printf '\xe2\x82\xac%.0s' $(seq 400))   # 400 characters, 1200 bytes
+wide=$(printf '\xe2\x82\xac%.0s' $(seq 334))   # 334 characters, 1002 bytes: valid UTF-8 just over the limit (macOS iconv rejects valid multibyte input past about 1024 bytes, so the length is checked first)
+wide4=$(printf '\xe2\x82\xac%.0s' $(seq 400))   # 1200 bytes: past the point where macOS iconv refuses valid multibyte input
 for loc in C en_US.UTF-8 POSIX; do
-  ERR=$(printf '%s\n' "$wide" | (cd "$H" && LC_ALL=$loc hh-hub type app) 2>&1 >/dev/null); RC=$?; [ "$RC" -eq 4 ] && ok "1200 bytes of 400 characters are over the 1000-byte limit under LC_ALL=$loc" || bad "wide line under $loc: exit $RC [$ERR]"
+  ERR=$(printf '%s\n' "$wide4" | (cd "$H" && LC_ALL=$loc hh-hub type app) 2>&1 >/dev/null); RC=$?; [ "$RC" -eq 4 ] && ok "1200 bytes of 400 characters are refused under LC_ALL=$loc" || bad "wide4 under $loc: exit $RC [$ERR]"
+  assert_contains "...for their length, not as invalid UTF-8 (the length is checked before iconv)" "$ERR" "at most 1000"
+  ERR=$(printf '%s\n' "$wide" | (cd "$H" && LC_ALL=$loc hh-hub type app) 2>&1 >/dev/null); RC=$?; [ "$RC" -eq 4 ] && ok "1002 bytes of 334 characters are over the 1000-byte limit under LC_ALL=$loc" || bad "wide line under $loc: exit $RC [$ERR]"
+  assert_contains "...refused for its length, not as invalid UTF-8" "$ERR" "at most 1000"
   ERR=$(printf 'a\xc2\x85b\n' | (cd "$H" && LC_ALL=$loc hh-hub type app) 2>&1 >/dev/null); RC=$?; [ "$RC" -eq 4 ] && ok "the C1 refusal holds under LC_ALL=$loc" || bad "C1 under $loc: exit $RC [$ERR]"
   ERR=$(printf 'a\xffb\n' | (cd "$H" && LC_ALL=$loc hh-hub type app) 2>&1 >/dev/null); RC=$?; [ "$RC" -eq 4 ] && ok "...and the invalid UTF-8 refusal" || bad "bad UTF-8 under $loc: exit $RC [$ERR]"
 done
@@ -102,6 +113,17 @@ before=$(typed); dotype 'x\n'; sleep 0.5
 [ "$RC" -eq 5 ] && ok "text that never reaches the prompt: refused" || bad "dropbox: exit $RC [$ERR]"
 assert_contains "...saying no Enter was sent and the text may be left" "$ERR" "no Enter was sent"
 assert_eq "...and no Enter reached the session" "$(typed)" "$before"
+setorch wrapbox
+g218="/goal Every ticket in the holiday queue is pushed to its grouped branch with a reviewer PASS, or marked blocked with its reason; then the next project starts. This line is padded to be long enough to wrap twice."
+dotype "$g218\n"; assert_status "a /goal line of ${#g218} characters that Claude Code wraps inside its box is typed" "$RC" 0; sleep 1
+assert_contains "...and Enter was sent" "$(screen)" "GOT: $g218"
+l300=$(for i in $(seq 60); do printf 'wd%03d ' "$i"; done | cut -c1-300 | sed 's/ *$//')
+dotype "$l300\n"; assert_status "a line of ${#l300} characters, wrapped over several lines, is typed" "$RC" 0; sleep 1
+assert_contains "...and Enter was sent" "$(screen)" "GOT: $l300"
+setorch dlgprompt
+dotype 'x\n'; [ "$RC" -eq 5 ] && ok "a dialog drawn inside the box above the input line: refused" || bad "dlgprompt: exit $RC [$ERR]"
+assert_contains "...saying a question may be on the screen" "$ERR" "question"
+assert_eq "...and no Enter reached it" "$(screen | grep -c 'KEY: ENTER')" "0"
 setorch dlgbox
 dotype 'x\n'; [ "$RC" -eq 5 ] && ok "a dialog that opens as the text arrives: refused, no Enter" || bad "dlgbox: exit $RC [$ERR]"
 setorch typebox

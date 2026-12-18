@@ -540,15 +540,15 @@ dialog_target() {
 type_line() { hh_tmux_on "${3:-}" send-keys -t "$1" -l "$2"; hh_tmux_on "${3:-}" send-keys -t "$1" Enter; }   # type_line <pane> <fixed line> [socket]
 overnight_line() { printf '/%s:overnight Task %s: read %s. It came from the owner through %s.' "$PLUGIN" "$1" "$2" "$3"; }   # overnight_line <task id> <task file> <hub name>
 
-type_text_check() {  # type_text_check <text>: refuses (exit 4) a line hh-hub type will not type; independent of the locale
+type_text_check() {  # type_text_check <text>: refuses (exit 4) a line hh-hub type will not type; LC_ALL=C makes every count below one of bytes (bash 3.2 counts characters under UTF-8)
   local LC_ALL=C t=$1
   [ -n "${t//[[:space:]]/}" ] || hh_die 4 "hh-hub type: the line is empty"
   case "$t" in *$'\n'*) hh_die 4 "hh-hub type types one line: stdin held more than one" ;; esac
   case "$t" in *[[:cntrl:]]*) hh_die 4 "hh-hub type: the line has a control character (C0 or DEL)" ;; esac
+  [ "${#t}" -le 1000 ] || hh_die 4 "hh-hub type: the line is at most 1000 bytes (this one has ${#t})"   # before iconv: macOS iconv rejects valid multibyte input past about 1024 bytes, which would be reported as invalid UTF-8
   printf '%s' "$t" | /usr/bin/iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || hh_die 4 "hh-hub type: the line is not valid UTF-8"
   case "$t" in *$'\302'[$'\200'-$'\237']*) hh_die 4 "hh-hub type: the line has a C1 control character" ;; esac
   case "$t" in *$'\342\200'[$'\250\251']*) hh_die 4 "hh-hub type: the line has a line or paragraph separator (U+2028, U+2029)" ;; esac
-  [ "${#t}" -le 1000 ] || hh_die 4 "hh-hub type: the line is at most 1000 bytes (this one has ${#t})"
 }
 seal_hub() {  # seal_hub <hub root>: takes group and others' write off $HH_HUB_DIR/ and all inside it, which this user owns
   chmod -R go-w "$1/$HH_HUB_DIR" || hh_die 4 "cannot take group and others' write off $1/$HH_HUB_DIR"
@@ -1215,16 +1215,17 @@ type)
   ttext=$(hh_pane_text "$tpane" "$tsocket")
   if printf '%s\n' "$ttext" | hh_pane_working_seconds >/dev/null; then hh_die 5 "pane $tpane ($tname) shows a working line: nothing was typed, try again when it is idle"; fi
   hh_team_agent_is "$tr" "$tname" || hh_die 4 "pane $tpane is no longer $tname as recorded: nothing was typed"   # the identity again, just before the keys
-  hh_tmux_on "$tsocket" send-keys -t "$tpane" -l "$tline"
+  hh_tmux_on "$tsocket" send-keys -t "$tpane" -l -- "$tline"
+  twant=$(printf '%s' "$tline" | hh_prompt_squash)
   tn=0   # the screen redraws as the keys arrive: look again until the prompt holds exactly the line, at most 6 seconds
   while :; do
     sleep 0.3; tn=$((tn + 1))
     ttext=$(hh_pane_text "$tpane" "$tsocket")
     printf '%s\n' "$ttext" | hh_pane_idle_text; rc=$?
-    tbox=$(printf '%s\n' "$ttext" | hh_pane_prompt_line | LC_ALL=C sed -E $'s/\xc2\xa0/ /g; s/^(\xe2\x94\x82| )*(\xe2\x9d\xaf|>)//; s/^ *//; s/ *(\xe2\x94\x82)? *$//')
-    [ "$rc" -ne 3 ] && [ "$tbox" != "$tline" ] && [ "$tn" -lt 20 ] || break
+    tbox=$(printf '%s\n' "$ttext" | hh_pane_prompt_text)   # the whole input region (Claude Code wraps a long line inside its box), all whitespace removed
+    [ "$rc" -ne 3 ] && [ "$tbox" != "$twant" ] && [ "$tn" -lt 20 ] || break
   done
-  if [ "$rc" -eq 3 ] || [ "$tbox" != "$tline" ]; then
+  if [ "$rc" -eq 3 ] || [ "$tbox" != "$twant" ]; then
     hh_die 5 "pane $tpane ($tname): the text did not arrive in the prompt as sent (or a question is on the screen), so no Enter was sent; the text may be left in the prompt box"
   fi
   hh_tmux_on "$tsocket" send-keys -t "$tpane" Enter

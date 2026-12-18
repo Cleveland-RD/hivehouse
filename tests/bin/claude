@@ -54,6 +54,13 @@ case "${HH_FAKE_CLAUDE:-idle}" in
     while IFS= read -rsn1 k; do
       if [ -z "$k" ]; then printf 'GOT: %s\n' "$buf"; buf=""; box; else buf="$buf$k"; box "$buf"; fi
     done ;;
+  wrapbox) box; buf=""   # like typebox, but the input is drawn as Claude Code draws a long one: the first line after the prompt mark, each continuation line indented two spaces with no mark, every wrapped line ending in spaces
+    while IFS= read -rsn1 k; do
+      if [ -z "$k" ]; then printf 'GOT: %s\n' "$buf"; buf=""; box; else buf="$buf$k"; printf '\n%s\n' "$RULE"; printf '%s\n' "$buf" | fold -s -w 60 | { first=1; while IFS= read -r l; do if [ "$first" = 1 ]; then printf '❯\xc2\xa0%s   \n' "$l"; first=0; else printf '  %s   \n' "$l"; fi; done; }; printf '%s\n  footer line\n' "$RULE"; fi
+    done ;;
+  dlgprompt) box; IFS= read -rsn1 k   # idle; the first typed key opens a dialog inside the prompt box's rules, above the input line that holds the key; an Enter is logged
+    printf '\n%s\n Do you want to proceed?\n 1. Yes   2. No   Esc to cancel\n❯\xc2\xa0%s\n%s\n  footer line\n' "$RULE" "$k" "$RULE"
+    while IFS= read -rsn1 k; do [ -n "$k" ] || printf 'KEY: ENTER\n'; done ;;
   dropbox) box; while IFS= read -rsn1 k; do :; done ;;   # idle, but typed text never reaches the prompt box
   dlgbox) box; IFS= read -rsn1 k; dialog; while IFS= read -rsn1 k; do :; done ;;   # idle, then a dialog opens on the first typed key
   frozenwork) cat "$HH_FAKE_DIALOG"; while IFS= read -rsn1 k; do :; done ;;   # a static capture of a working session (an empty prompt box and a working line)
