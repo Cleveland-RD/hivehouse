@@ -72,7 +72,7 @@ assert_contains "...a comment names the user and the uid" "$out" "# This file is
 assert_contains "...and says an administrator can paste the lines from another account" "$out" "an administrator can paste these lines from another account"
 assert_contains "...mode 0644" "$out" 'sudo chmod -- 0644 '
 assert_contains "...the content names this hub" "$out" "hub=$H"
-assert_contains "...and its MCP list (empty here) as the fourth line" "$out" "mcp= hosts= allow= tools= peers= hook=on | sudo tee"
+assert_contains "...and its MCP list (empty here) as the fourth line" "$out" "mcp= hosts= allow= tools= peers= hook=on push= | sudo tee"
 until_epoch=$(printf '%s\n' "$out" | sed -n 's/.*until=\([0-9]*\).*/\1/p' | head -1)
 [ "$until_epoch" -ge $((NOW + 7190)) ] && [ "$until_epoch" -le $((NOW + 7500)) ] && ok "...and the time asked for" || bad "until=$until_epoch is not about +2h"
 assert_contains "...the hub's start line is a tmux line, marked and in bypass" "$out" "tmux -S $HH_TMUX_SOCKET new-session -s hub -c $H -e HH_AWAY_BYPASS=1 -e HH_PROJECT=$H -e HH_AWAY_HUB=$H -e HH_AWAY_MCP_ALLOW='' claude --name hub --permission-mode bypassPermissions --no-chrome /$T_PLUGIN:hub"
@@ -124,13 +124,13 @@ out=$(hub away --until +1h --mcp-allow docs,nothere)
 [ ! -e "$P/away-mcp.json" ] && ok "an allowed server writes no MCP file" || bad "an MCP file was written for an allowed server"
 case "$out" in *"Not found"*) bad "away reports names as missing" ;; *) ok "...and no name is reported as missing" ;; esac
 assert_contains "...the list is said as the hub's own" "$out" "MCP servers the hub may use while away: docs,nothere"
-assert_contains "...and the list is the delegate file's fourth line" "$out" "mcp=docs\\,nothere hosts= allow= tools= peers= hook=on | sudo tee"
+assert_contains "...and the list is the delegate file's fourth line" "$out" "mcp=docs\\,nothere hosts= allow= tools= peers= hook=on push= | sudo tee"
 # ---- --chrome: the owner's switch is Chrome in tools= (no new delegate line) ----
 hh_delegate_check_list tools "Chrome"; assert_status "Chrome is an accepted tools= value" $? 0
 hh_delegate_check_list tools "chrome" >/dev/null; assert_status "...spelled exactly (chrome is not)" $? 1
 outc=$(hub away --until +1h --chrome); assert_status "away --chrome" $? 0
-assert_contains "...writes Chrome as the tools= list" "$outc" "tools=Chrome peers= hook=on | sudo tee"
-assert_eq "...the version 5 file's 8 key lines after its version line, none new for Chrome" "$(printf '%s\n' "$outc" | grep -o "printf '%s.n' [^|]*" | grep -o ' hub=\| until=\| mcp=\| hosts=\| allow=\| tools=\| peers=\| hook=' | wc -l | tr -d ' ')" "8"
+assert_contains "...writes Chrome as the tools= list" "$outc" "tools=Chrome peers= hook=on push= | sudo tee"
+assert_eq "...the version 6 file's 9 key lines after its version line, none new for Chrome" "$(printf '%s\n' "$outc" | grep -o "printf '%s.n' [^|]*" | grep -o ' hub=\| until=\| mcp=\| hosts=\| allow=\| tools=\| peers=\| hook=\| push=' | wc -l | tr -d ' ')" "9"
 assert_contains "...and says Chrome is on, never for the hub's own start" "$outc" "Chrome is on for this away period"
 outc=$(hub away --chrome --until +1h --tools WebFetch); assert_contains "--chrome before the other options, with --tools: appended to the list" "$outc" "tools=WebFetch\\,Chrome peers="
 outc=$(hub away --until +1h --tools Chrome,WebFetch --chrome); assert_contains "...Chrome named twice is written once" "$outc" "tools=Chrome\\,WebFetch peers="
@@ -186,12 +186,12 @@ out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h); assert_status "away under a s
 t_run_printed "$(printf '%s\n' "$out" | grep -E '^sudo |\| sudo ')"; assert_status "...and each sudo line it printed runs (options before the owner and the mode)" $? 0
 # ---- version 2: --remote-allow and --allow (0.5.1) ----
 DFILE="$OB/delegate.d/$REALUID"
-assert_eq "the plain away writes a version 5 file: tag, hub, until, mcp, empty hosts, allow, tools, peers and hook=on" "$(sed 's/until=[0-9]*/until=N/; s|^hub=.*|hub=H|' "$DFILE" | tr '\n' ' ')" "$T_DELEGATE_TAG 5 hub=H until=N mcp= hosts= allow= tools= peers= hook=on "
+assert_eq "the plain away writes a version 6 file: tag, hub, until, mcp, empty hosts, allow, tools, peers, hook=on and an empty push=" "$(sed 's/until=[0-9]*/until=N/; s|^hub=.*|hub=H|' "$DFILE" | tr '\n' ' ')" "$T_DELEGATE_TAG 6 hub=H until=N mcp= hosts= allow= tools= peers= hook=on push= "
 assert_contains "...and says no remote host is used" "$out" "No remote host"
 out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h --remote-allow night.example.org,ops@10.0.0.7); assert_status "away with --remote-allow" $? 0
 t_run_printed "$(printf '%s\n' "$out" | grep -E '^sudo |\| sudo ')"; assert_status "...its sudo lines run" $? 0
 assert_eq "...the file holds hosts=, an EMPTY allow= and an EMPTY tools= as lines 5 to 7" "$(sed -n '5,7p' "$DFILE" | tr '\n' ' ')" "hosts=night.example.org,ops@10.0.0.7 allow= tools= "
-assert_eq "...in nine lines, with the tag naming version 5" "$(wc -l < "$DFILE" | tr -d ' ') $(head -1 "$DFILE")" "9 $T_DELEGATE_TAG 5"
+assert_eq "...in ten lines, with the tag naming version 6" "$(wc -l < "$DFILE" | tr -d ' ') $(head -1 "$DFILE")" "10 $T_DELEGATE_TAG 6"
 hh_delegate_read "$DFILE" "$ME" "$NOW" >/dev/null; assert_status "...and the file reads as valid" $? 0
 assert_contains "...the text names the hosts" "$out" "Remote hosts allowed while away: night.example.org,ops@10.0.0.7"
 case "$out" in *"Commands allowed"*) bad "a commands-allowed line is printed though allow= is reserved" ;; *) ok "...and no commands-allowed line (allow= is reserved)" ;; esac
@@ -217,19 +217,37 @@ out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h); assert_contains "no --peers: 
 t_run_printed "$(printf '%s\n' "$out" | grep -E '^sudo |\| sudo ')"; assert_eq "...and the file's line 8 is an empty peers=" "$(sed -n 8p "$DFILE")" "peers="
 # ---- version 5: --no-hook (0.5.7) ----
 out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h --no-hook); assert_status "away with --no-hook" $? 0
-assert_contains "--no-hook: the tee line ends with hook=off" "$out" "peers= hook=off | sudo tee"
+assert_contains "--no-hook: the tee line ends with hook=off" "$out" "peers= hook=off push= | sudo tee"
 t_run_printed "$(printf '%s\n' "$out" | grep -E '^sudo |\| sudo ')"; assert_eq "...and the file's line 9 is hook=off" "$(sed -n 9p "$DFILE")" "hook=off"
 hh_delegate_read "$DFILE" "$ME" "$NOW" >/dev/null; assert_status "...which reads as valid" $? 0
 assert_eq "...with the hook off" "$HH_DR_HOOK" "off"
 assert_contains "...and the text says what hook=off means" "$out" "hook=off: after it has read the call and the session's launch variables, hivehouse's away hook allows every tool call of the away sessions and does not check this user's away sessions"
 out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h --no-hook --tools Workflow); assert_status "--no-hook among other options (first)" $? 0
-assert_contains "...keeps the other options" "$out" "tools=Workflow peers= hook=off | sudo tee"
+assert_contains "...keeps the other options" "$out" "tools=Workflow peers= hook=off push= | sudo tee"
 out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h --tools Workflow --no-hook); assert_status "--no-hook last" $? 0
-assert_contains "...also writes hook=off" "$out" "tools=Workflow peers= hook=off | sudo tee"
-out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h); assert_contains "without --no-hook the tee line says hook=on" "$out" "peers= hook=on | sudo tee"
+assert_contains "...also writes hook=off" "$out" "tools=Workflow peers= hook=off push= | sudo tee"
+out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h); assert_contains "without --no-hook the tee line says hook=on" "$out" "peers= hook=on push= | sudo tee"
 assert_contains "...and the text says the hook is on" "$out" "hook=on: hivehouse's away hook checks every tool call"
 t_run_printed "$(printf '%s\n' "$out" | grep -E '^sudo |\| sudo ')"; assert_eq "...and the file's line 9 is hook=on" "$(sed -n 9p "$DFILE")" "hook=on"
 hh_delegate_read "$DFILE" "$ME" "$NOW" >/dev/null; assert_eq "...read as on" "$HH_DR_HOOK" "on"
+# ---- version 6: --push (the owner's push allowance for hh-push) ----
+for badp in "*" "**" "main" "dias" "dias/" "dias/x" "Dias/*" "a/b/*" "-x/*" "dias/*,,x/*" "a b/*" 'a;b/*'; do
+  o=$(cd "$H" && "$OBIN/hh-hub" away --until +1h --push "$badp" 2>"$T_TMP/away.err"); rc=$?
+  assert_status "--push [$badp] is refused" $rc 4
+  assert_contains "...saying it is --push" "$(cat "$T_TMP/away.err")" "--push"
+  case "$o" in *sudo*) bad "--push [$badp] printed a sudo line" ;; *) ok "...and prints no sudo line" ;; esac
+done
+(cd "$H" && "$OBIN/hh-hub" away --until +1h --push >/dev/null 2>&1); assert_status "--push needs a value" $? 64
+out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h --push 'dias/*,team-a/*'); assert_status "away with --push" $? 0
+t_run_printed "$(printf '%s\n' "$out" | grep -E '^sudo |\| sudo ')"; assert_eq "...the file holds the patterns as line 10" "$(sed -n 10p "$DFILE")" "push=dias/*,team-a/*"
+hh_delegate_read "$DFILE" "$ME" "$NOW" >/dev/null; assert_status "...and the file reads as valid" $? 0
+assert_eq "...with the list exposed" "$HH_DR_PUSH" "dias/*,team-a/*"
+assert_contains "...the text names the patterns and says what is refused" "$out" "Pushes allowed while away: hh-push (and only hh-push) may push a branch matching dias/*,team-a/*, never main, master, qa, qa-postgres, tenancy-lightsail, prod, production or staging"
+assert_contains "...and that a raw git push stays refused" "$out" "a raw git push stays refused"
+out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h --push 'dias/*' --no-hook --tools Workflow); assert_status "--push among other options" $? 0
+assert_contains "...written as the last line before the file" "$out" "tools=Workflow peers= hook=off push=dias/\\* | sudo tee"
+out=$(cd "$H" && "$OBIN/hh-hub" away --until +1h); assert_contains "no --push: the text says no push is allowed" "$out" "No push is allowed while away"
+t_run_printed "$(printf '%s\n' "$out" | grep -E '^sudo |\| sudo ')"; assert_eq "...and the file's line 10 is an empty push=" "$(sed -n 10p "$DFILE")" "push="
 for bad_tool in Bash CronCreate workflow "Workflow,Bash" "Workflow,,WebFetch" "Workflow WebFetch" 'a;b' mcp__x; do
   o=$(cd "$H" && "$OBIN/hh-hub" away --until +1h --tools "$bad_tool" 2>"$T_TMP/away.err"); rc=$?
   assert_status "--tools '$bad_tool' is refused" $rc 4

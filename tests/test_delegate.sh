@@ -147,13 +147,13 @@ mk5 "hook=off"; printf 'hook=on\n' >> "$F"; ok_ && bad "a v5 file with two hook 
 mk5 "hook=off"; sed -i.bak 's/$/\r/' "$F"; rm -f "$F.bak"; ok_ && bad "a v5 file with carriage returns is valid" || ok "a v5 file with carriage returns is invalid"
 mk4 "peers="; printf 'hook=off\n' >> "$F"; ok_ && bad "a v4 file with a hook= line is valid" || ok "a v4 file with a ninth line (hook=off) is invalid"
 mk5 "hook=on"; sed -i.bak '1s/ 5$/ 4/' "$F"; rm -f "$F.bak"; ok_ && bad "a file tagged 4 with a hook= line is valid" || ok "...the tag decides the line count"
-mk5 "hook=off"; sed -i.bak '1s/ 5$/ 6/' "$F"; rm -f "$F.bak"; ok_ && bad "version 6 is valid" || ok "version 6 is not read"
+mk5 "hook=off"; sed -i.bak '1s/ 5$/ 7/' "$F"; rm -f "$F.bak"; ok_ && bad "version 7 is valid" || ok "version 7 is not read"
 mk4 "peers="; ok_; assert_eq "a v4 file reads as hook on" "$HH_DR_HOOK" "on"
 mk3 "tools="; ok_; assert_eq "a v3 file reads as hook on" "$HH_DR_HOOK" "on"
 mk2 "hosts=" "allow="; ok_; assert_eq "a v2 file reads as hook on" "$HH_DR_HOOK" "on"
 mkf; ok_; assert_eq "a v1 file reads as hook on" "$HH_DR_HOOK" "on"
 mk5 "hook=off"; ok_; mk5 "hook=zzz"; ok_ && bad "(v5 hook=zzz is valid)" || assert_eq "an invalid file leaves no hook value behind" "$HH_DR_HOOK" ""
-assert_eq "HH_DELEGATE_WRITE is 5" "$HH_DELEGATE_WRITE" "5"
+assert_eq "HH_DELEGATE_WRITE is 6" "$HH_DELEGATE_WRITE" "6"
 
 # a blank line past the version's count is a line (the content is exactly 4 or 6 lines, a blank one included)
 mkf; printf "$T_DELEGATE_LINE1"'\nhub=/work\nuntil=%s\nmcp=\n\n' "$((NOW + 60))" > "$F"; ok_ && bad "a v1 file with a blank 5th line is valid" || ok "a v1 file with a blank 5th line is refused"

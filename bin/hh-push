@@ -5,7 +5,8 @@
 set -u
 HH_BIN=${0%/*}; [ "$HH_BIN" != "$0" ] || HH_BIN=.   # parameter expansion, never dirname: under -p a function is ignored, an executable on PATH is not
 . "$HH_BIN/hh-lib.sh"
-hh_refuse_away hh-push
+# Under the away marker hh-push pushes only a branch the owner's root-owned delegate file allows (push=, never the HH_PUSH_NEVER branches; see
+# hh_push_away_check in hh-lib.sh); without the marker nothing changes.
 [ $# -ge 3 ] || hh_die 64 "usage: hh-push <remote> <40-hex hash> <branch>"
 [ $# -eq 3 ] || hh_die 4 "hh-push takes exactly three arguments; there is no way to pass options (no --force)"
 remote="$1"; hash="$2"; branch="$3"
@@ -19,6 +20,9 @@ git remote | grep -Fxq -- "$remote" || hh_die 4 "$remote is not a configured rem
 case "$branch" in ''|-*|*:*) hh_die 4 "bad branch name: $branch" ;; esac
 # the full ref is checked, not `--branch`, which would expand @{-1} to a previously checked-out branch
 git check-ref-format "refs/heads/${branch}" || hh_die 4 "not a valid branch name: $branch"
+if [ "${HH_AWAY_BYPASS:-}" = 1 ]; then
+  hh_push_away_check "$branch" || hh_die 4 "hivehouse's away mode refuses this push: $HH_PUSH_WHY; tell the owner what you needed"
+fi
 
 tip=$(git ls-remote --exit-code --heads -- "$remote" "refs/heads/${branch}" 2>/dev/null); rc=$?
 case "$rc" in

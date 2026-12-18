@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# The owner's push allowance (delegate file version 6, push=<name>/*,...): while the away marker is set, hh-push pushes only a branch
+# that matches a push= pattern in the root-owned file, never one on the fixed never-list, only to a configured remote, and only from a
+# project home listed in the hub's projects.json or a worktree of one. The away hook lets hh-push through only when the file has a
+# push=; every other push form stays refused. Everything runs on a scratch fake root (a scratch copy of bin/ reading a fixture file).
+. "$(dirname "$0")/lib.sh"
+. "$HH_REPO_ROOT/bin/hh-lib.sh"
+t_setup
+ME=$(id -u); NOW=$(date +%s)
+D="$T_TMP/dg/area"; F="$D/delegate"; mkdir -p "$D"; chmod 755 "$D" "$T_TMP/dg"
+
+# ---- the file: version 6, push= on line 10 ----
+mk6() {  # mk6 <push value> [until] [hub]: a version 6 file
+  printf "$T_DELEGATE_TAG 6"'\nhub=%s\nuntil=%s\nmcp=\nhosts=\nallow=\ntools=\npeers=\nhook=on\npush=%s\n' "${3:-/work}" "${2:-$((NOW + 3600))}" "$1" > "$F"; chmod 644 "$F"
+}
+ok_() { hh_delegate_read "$F" "$ME" "$NOW" >/dev/null 2>&1; }
+# eligibility is probed with a version 1 file, which every release reads, so a release without push= fails below instead of skipping
+printf "$T_DELEGATE_LINE1"'\nhub=/work\nuntil=%s\nmcp=\n' "$((NOW + 3600))" > "$F"; chmod 644 "$F"
+if ! ok_; then echo "  SKIP the fixture folder is not eligible here: $HH_DELEGATE_WHY"; t_done; exit 0; fi
+mk6 "dias/*"; ok_ || bad "a version 6 file with push=dias/* is refused: $HH_DELEGATE_WHY"
+assert_eq "a version 6 file with push=dias/* is valid and exposes the list" "${HH_DR_PUSH-}" "dias/*"
+mk6 "dias/*,team-a.b_c/*,0x/*"; ok_ && assert_eq "...several patterns" "${HH_DR_PUSH-}" "dias/*,team-a.b_c/*,0x/*" || bad "several patterns refused: $HH_DELEGATE_WHY"
+mk6 ""; ok_ && assert_eq "...an empty push= is valid and allows nothing" "${HH_DR_PUSH-}" "" || bad "empty push= refused: $HH_DELEGATE_WHY"
+for w in "*" "**" "main" "dias" "dias/" "dias/x" "dias/x*" "dias/*/*" "a/b/*" "/*" "-x/*" "Dias/*" "di as/*" "dias/*,,x/*" ",dias/*" "dias/*," "dias/**" "*/*" "dias/?" "dias\\/*" 'dias/*;x'; do
+  mk6 "$w"; ok_ && bad "push=$w is valid" || assert_contains "push=$w makes the file invalid" "$HH_DELEGATE_WHY" "push="
+done
+printf "$T_DELEGATE_TAG 6"'\nhub=/work\nuntil=%s\nmcp=\nhosts=\nallow=\ntools=\npeers=\nhook=on\nnopush\n' "$((NOW + 60))" > "$F"; ok_ && bad "line 10 that is not push= is valid" || assert_contains "line 10 that is not push= is invalid" "$HH_DELEGATE_WHY" "line 10 is not push="
+printf "$T_DELEGATE_TAG 6"'\nhub=/work\nuntil=%s\nmcp=\nhosts=\nallow=\ntools=\npeers=\nhook=on\n' "$((NOW + 60))" > "$F"; ok_ && bad "a v6 file with 9 lines is valid" || ok "a v6 file with line 10 missing is invalid"
+mk6 "dias/*"; printf 'extra\n' >> "$F"; ok_ && bad "a v6 file with 11 lines is valid" || assert_contains "a v6 file with an 11th line is invalid" "$HH_DELEGATE_WHY" "more than 10 lines"
+mk6 "dias/*"; printf '\n' >> "$F"; ok_ && bad "a v6 file with a blank 11th line is valid" || ok "a v6 file with a blank 11th line is invalid"
+mk6 "dias/*"; printf 'push=a/*\n' >> "$F"; ok_ && bad "two push lines are valid" || ok "a second push= line is invalid"
+mk6 "dias/*"; sed -i.bak 's/$/\r/' "$F"; rm -f "$F.bak"; ok_ && bad "carriage returns are valid" || ok "carriage returns are invalid"
+mk6 "dias/*"; sed -i.bak '1s/ 6$/ 5/' "$F"; rm -f "$F.bak"; ok_ && bad "a file tagged 5 with a push= line is valid" || ok "a v5-tagged file with a 10th line is invalid (the tag decides the line count)"
+for v in 5 4 3 2 1; do
+  case "$v" in
+    5) printf "$T_DELEGATE_LINE5"'\nhub=/work\nuntil=%s\nmcp=\nhosts=\nallow=\ntools=\npeers=\nhook=on\n' "$((NOW + 60))" > "$F" ;;
+    4) printf "$T_DELEGATE_LINE4"'\nhub=/work\nuntil=%s\nmcp=\nhosts=\nallow=\ntools=\npeers=\n' "$((NOW + 60))" > "$F" ;;
+    3) printf "$T_DELEGATE_LINE3"'\nhub=/work\nuntil=%s\nmcp=\nhosts=\nallow=\ntools=\n' "$((NOW + 60))" > "$F" ;;
+    2) printf "$T_DELEGATE_LINE2"'\nhub=/work\nuntil=%s\nmcp=\nhosts=\nallow=\n' "$((NOW + 60))" > "$F" ;;
+    1) printf "$T_DELEGATE_LINE1"'\nhub=/work\nuntil=%s\nmcp=\n' "$((NOW + 60))" > "$F" ;;
+  esac
+  chmod 644 "$F"; ok_ && assert_eq "a version $v file is still read, with no push allowance" "${HH_DR_PUSH-}" "" || bad "version $v refused: $HH_DELEGATE_WHY"
+done
+mk6 "dias/*"; ok_; mk6 "dias"; ok_ || assert_eq "an invalid file leaves no push value behind" "${HH_DR_PUSH-}" ""
+assert_eq "HH_DELEGATE_WRITE is 6" "$HH_DELEGATE_WRITE" "6"
+assert_eq "the never-list is one line in hh-lib.sh" "$(grep -c "^HH_PUSH_NEVER=' main master qa qa-postgres tenancy-lightsail prod production staging '" "$HH_REPO_ROOT/bin/hh-lib.sh")" "1"
+
+# ---- the never-list ----
+for b in main master qa qa-postgres tenancy-lightsail prod production staging Main MASTER QA-Postgres Tenancy-Lightsail PRODUCTION Staging; do
+  hh_push_never "$b" && ok "$b is on the never-list" || bad "$b is not on the never-list"
+done
+for b in dias/main dias/prod mainline qa2 product stag main/x dias/staging; do hh_push_never "$b" && bad "$b is on the never-list" || ok "$b is not on the never-list"; done
+
+# ---- hh-push under the marker, on a scratch fake root ----
+proj=$(t_repo proj); hub="$T_TMP/hub"; mkdir -p "$hub/$T_HUB" "$proj/$T_STATE"
+unl=$(t_repo unlisted); mkdir -p "$unl/$T_STATE"
+printf '{}\n' > "$hub/$T_HUB/hub.json"
+jq -nc --arg a "$proj" '{projects:[{name:"proj",home:$a,repos:[]}]}' > "$hub/$T_HUB/projects.json"
+hubr=$(cd "$hub" && pwd -P)
+bare="$T_TMP/remote.git"; git init -q --bare -b main "$bare"
+for r in "$proj" "$unl"; do git -C "$r" remote add up "$bare"; done
+git -C "$proj" worktree add -q "$T_TMP/wt-ok" -b dias/wt-base; git -C "$unl" worktree add -q "$T_TMP/wt-unl" -b dias/unl-base
+h1=$(git -C "$proj" rev-parse HEAD)
+echo two > "$proj/two"; git -C "$proj" add two; git -C "$proj" -c user.email=t@t -c user.name=t commit -qm two; h2=$(git -C "$proj" rev-parse HEAD)
+git -C "$unl" fetch -q "$proj" "$h2" 2>/dev/null; u1=$(git -C "$unl" rev-parse HEAD)
+RUNBIN=$(t_delegate_bin "$F"); HP="$RUNBIN/hh-push"
+tip() { git --git-dir="$bare" rev-parse --verify -q "refs/heads/$1" 2>/dev/null; }
+mkfile() { mk6 "$1" "${2:-}" "${3:-$hubr}"; }
+push() {  # push <cwd> <remote> <hash> <branch>: hh-push as a marked session of the hub; sets RC and ERR
+  ERR=$(cd "$1" && HH_AWAY_BYPASS=1 HH_AWAY_HUB="${HUBENV-$hubr}" "$HP" "$2" "$3" "$4" 2>&1 >/dev/null); RC=$?
+}
+refused() {  # refused <label> <cwd> <remote> <hash> <branch> [<expected text>]: exit 4, nothing at that branch there
+  push "$2" "$3" "$4" "$5"
+  [ "$RC" -eq 4 ] && ok "refused: $1" || bad "$1: exit $RC [$ERR]"
+  [ -z "$(tip "$5")" ] && ok "...and nothing reached the remote" || bad "the branch landed after: $1"
+  [ -z "${6:-}" ] || assert_contains "...saying why" "$ERR" "$6"
+}
+mkfile "dias/*"
+hh_delegate_read "$F" "$ME" "$NOW" >/dev/null 2>&1 || bad "the version 6 fixture is not valid: $HH_DELEGATE_WHY"
+push "$proj" up "$h2" dias/away-1; [ "$RC" -eq 0 ] && ok "the allowed path: a project home, a configured remote, a branch matching push=" || bad "the allowed path: exit $RC [$ERR]"
+assert_eq "...the remote branch is the hash" "$(tip dias/away-1)" "$h2"
+push "$proj" up "$h2" dias/deeper/name; [ "$RC" -eq 0 ] && ok "...a deeper name under the pattern's segment" || bad "deeper name: exit $RC [$ERR]"
+push "$T_TMP/wt-ok" up "$h1" dias/from-wt; [ "$RC" -eq 0 ] && ok "...a worktree of the listed home" || bad "worktree: exit $RC [$ERR]"
+mkdir -p "$proj/sub/dir"; push "$proj/sub/dir" up "$h1" dias/from-sub; [ "$RC" -eq 0 ] && ok "...a folder inside the home" || bad "folder inside: exit $RC [$ERR]"
+mkfile "other/*,dias/*"; push "$proj" up "$h2" dias/second-pattern; [ "$RC" -eq 0 ] && ok "...the second of two patterns" || bad "second pattern: exit $RC [$ERR]"
+mkfile "dias/*"
+refused "a branch outside the pattern" "$proj" up "$h2" other/x "match"
+refused "the bare name of the pattern's segment" "$proj" up "$h2" dias "match"
+refused "main" "$proj" up "$h2" main "never pushed"
+refused "a never-list branch whose name only the case differs" "$proj" up "$h2" Staging "never pushed"
+mkfile ""; refused "an empty push=" "$proj" up "$h2" dias/x "push= is empty"
+mkfile "dias/*"
+printf "$T_DELEGATE_LINE5"'\nhub=%s\nuntil=%s\nmcp=\nhosts=\nallow=\ntools=\npeers=\nhook=on\n' "$hubr" "$((NOW + 3600))" > "$F"; chmod 644 "$F"
+refused "a version 5 file (no push=)" "$proj" up "$h2" dias/x "push="
+mkfile "dias/*" "$((NOW - 5))"; refused "an expired file" "$proj" up "$h2" dias/x "not valid"
+mkfile "dias/*"; chmod 666 "$F"; refused "a file anyone can write" "$proj" up "$h2" dias/x "not valid"; chmod 644 "$F"
+hub2="$T_TMP/hub2"; mkdir -p "$hub2/$T_HUB"; cp "$hub/$T_HUB/hub.json" "$hub/$T_HUB/projects.json" "$hub2/$T_HUB/"; hub2r=$(cd "$hub2" && pwd -P)
+mkfile "dias/*" "" "$hub2r"; refused "a file naming another hub" "$proj" up "$h2" dias/x "another hub"
+mkfile "dias/*"; mv "$F" "$F.off"; refused "no delegate file" "$proj" up "$h2" dias/x "not valid"; mv "$F.off" "$F"
+HUBENV=""; refused "a session with an empty hub folder in its launch env" "$proj" up "$h2" dias/x "HH_AWAY_HUB"
+HUBENV="$hub2r"; refused "a session launched under another folder than the file's hub" "$proj" up "$h2" dias/x "another hub"; unset HUBENV
+pm=$(stat -f %Lp "$proj" 2>/dev/null || stat -c %a "$proj"); chmod g+w "$proj"
+refused "a project home the group can write" "$proj" up "$h2" dias/x "not this user's"; chmod "$pm" "$proj"
+refused "a repository the hub does not list" "$unl" up "$u1" dias/x "not a project home"
+refused "a worktree of a repository the hub does not list" "$T_TMP/wt-unl" up "$u1" dias/x "not a project home"
+# a folder that only claims to be a worktree of the listed home: the home's own pointer does not name it
+mkdir -p "$T_TMP/fake-wt"; git -C "$unl" worktree list >/dev/null
+printf 'gitdir: %s/.git/worktrees/wt-ok\n' "$proj" > "$T_TMP/fake-wt/.git"
+refused "a folder whose .git claims the listed home's worktree" "$T_TMP/fake-wt" up "$h2" dias/x "cannot be proved"
+refused "a URL as the remote" "$proj" "$bare" "$h2" dias/x
+refused "a remote that is not configured" "$proj" nosuch "$h2" dias/x
+refused "a short hash" "$proj" up "${h2:0:12}" dias/x
+# no force, no extra argument, fast-forward only: the existing rules still hold under the marker
+ERR=$(cd "$proj" && HH_AWAY_BYPASS=1 HH_AWAY_HUB="$hubr" "$HP" up "$h2" dias/x --force 2>&1 >/dev/null); assert_status "an extra --force is refused" $? 4
+echo three > "$proj/three"; git -C "$proj" add three; git -C "$proj" -c user.email=t@t -c user.name=t commit -qm three; h3=$(git -C "$proj" rev-parse HEAD)
+push "$proj" up "$h3" dias/ff; [ "$RC" -eq 0 ] && ok "(a branch to move)" || bad "setup push: exit $RC [$ERR]"
+git -C "$proj" checkout -q -b diverge "$h1"; echo d > "$proj/d"; git -C "$proj" add d; git -C "$proj" -c user.email=t@t -c user.name=t commit -qm d; hd=$(git -C "$proj" rev-parse HEAD); git -C "$proj" checkout -q -
+push "$proj" up "$hd" dias/ff; [ "$RC" -eq 4 ] && ok "a non-fast-forward is refused under the marker" || bad "non-ff: exit $RC [$ERR]"
+assert_eq "...the remote did not move" "$(tip dias/ff)" "$h3"
+# no marker: exactly as before (no file needed, no pattern, any branch)
+out=$(cd "$proj" && env -u HH_AWAY_BYPASS "$HP" up "$h2" feat/free 2>&1); assert_status "without the marker nothing is asked of the file (any branch)" $? 0
+mv "$F" "$F.off"; (cd "$proj" && env -u HH_AWAY_BYPASS "$HP" up "$h2" feat/free2 >/dev/null 2>&1); assert_status "...and with no file at all" $? 0; mv "$F.off" "$F"
+mkfile "dias/*"
+# a raw git push is not hh-push: the library and the script are the only places that read push=
+assert_eq "bin/hh-push still has exactly one push, no forcing option" "$(grep -E '^[^#]*git (-c [^ ]+ )*push' "$HH_REPO_ROOT/bin/hh-push" | wc -l | tr -d ' ')" "1"
+
+# ---- the away hook: hh-push passes only with a push= in the file; every other push form stays refused ----
+HOOK="$RUNBIN/hh-away-hook"
+tc() { jq -nc --arg c "$1" --arg d "$proj" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}'; }
+hook() { ERR=$(printf '%s' "$(tc "$1")" | HH_AWAY_BYPASS=1 HH_PROJECT="$proj" HH_AWAY_HUB="$hub" HH_AWAY_MCP_ALLOW= "$HOOK" 2>&1 >/dev/null); RC=$?; }
+allowed() { hook "$2"; [ "$RC" -eq 0 ] && ok "$1" || bad "$1: exit $RC [$ERR]"; }
+denied()  { hook "$2"; [ "$RC" -eq 2 ] && [ -n "$ERR" ] && ok "$1" || bad "$1: exit $RC [$ERR]"; }
+PC="hh-push up $h2 dias/away-2"
+mkfile "dias/*"
+allowed "push= set: the hook lets hh-push through (hh-push itself decides the branch)" "$PC"
+allowed "...even for a branch hh-push will refuse (the hook is not the branch check)" "hh-push up $h2 main"
+denied "...but an absolute path is read as a script, which holds a git push, and stays refused (as before)" "$HH_REPO_ROOT/bin/hh-push up $h2 dias/x"
+allowed "...inside hh-slot run" "hh-slot run --wait x -- $PC"
+denied "...but a raw git push is still refused" "git push origin dias/x"
+denied "...and a git push after an hh-push" "$PC && git push origin dias/x"
+denied "...and git push -f" "git push -f origin dias/x"
+denied "...and docker push" "docker push img"
+denied "...and hh-remote-sync" "hh-remote-sync up"
+mkfile ""; denied "an empty push=: hh-push is refused by the hook" "$PC"
+printf "$T_DELEGATE_LINE5"'\nhub=%s\nuntil=%s\nmcp=\nhosts=\nallow=\ntools=\npeers=\nhook=on\n' "$hubr" "$((NOW + 3600))" > "$F"; chmod 644 "$F"
+denied "a version 5 file: hh-push is refused by the hook" "$PC"
+mkfile "dias/*" "$((NOW - 5))"; denied "an expired file with a push=" "$PC"
+mkfile "dias/*" "" "$hub2r"; denied "a file naming another hub" "$PC"
+mkfile "dias/*"; chmod 666 "$F"; denied "a file anyone can write" "$PC"; chmod 644 "$F"
+mkfile "dias/*"; mv "$F" "$F.off"; denied "no delegate file" "$PC"; mv "$F.off" "$F"
+r=$(printf '%s' "$(tc "$PC")" | HH_AWAY_BYPASS=1 HH_DG_PUSH='dias/*' HH_DR_PUSH='dias/*' HH_PROJECT="$proj" HH_AWAY_HUB="$hub" HH_AWAY_MCP_ALLOW= "$HH_REPO_ROOT/bin/hh-away-hook" 2>&1 >/dev/null); assert_status "the production hook, no root-owned file: HH_DG_PUSH in the environment allows nothing" $? 2
+cd /; t_teardown; t_done

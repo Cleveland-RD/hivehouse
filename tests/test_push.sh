@@ -80,7 +80,7 @@ before=$(git --git-dir="$bare" for-each-ref refs/heads)
 HH_AWAY_BYPASS=1 hh-push up "$h1" away-blocked >"$T_TMP/out" 2>"$T_TMP/err"; assert_status "the away marker refuses a valid push" $? 4
 assert_contains "...saying it is hivehouse's away mode" "$(cat "$T_TMP/err")" "away mode"
 assert_eq "...and nothing reached the remote" "$(git --git-dir="$bare" for-each-ref refs/heads)" "$before"
-HH_AWAY_BYPASS=1 hh-push >/dev/null 2>&1; assert_status "...even with no arguments" $? 4
+HH_AWAY_BYPASS=1 hh-push >/dev/null 2>&1; assert_status "...and with no arguments it is only a usage error, nothing pushed" $? 64
 HH_AWAY_BYPASS=0 hh-push up "$h1" away-ok >/dev/null 2>&1; assert_status "a marker other than 1 does not refuse" $? 0
 
 # outside a repository: exit 2
