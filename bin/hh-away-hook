@@ -875,6 +875,45 @@ uncheckable_shell() {  # uncheckable_shell <command text>: refuses a shell that 
   fi
   return 0
 }
+# wrap_opt <wrapper> <option word>: 0 the option takes no operand, 1 the next word is its operand, 2 the hook cannot tell (refused). The command word of
+# `env -u NAME cmd`, `nice -n 5 cmd` or `sudo -u root cmd` is the word after the operands: reading the operand as the command passed every refused command behind it.
+wrap_opt() {
+  local w=$1 t=$2 sn="" sa="" ln=" " la=" " n rest c i
+  case "$w" in
+    env) sn=i0v; sa=uCPa; ln=" ignore-environment null debug help version default-signal block-signal ignore-signal list-signal-handling "; la=" unset chdir argv0 " ;;   # -S / --split-string run a command line the hook cannot read: refused below
+    command) sn=pvV ;;
+    exec) sn=cl; sa=a ;;
+    nohup) ;;
+    nice) sn=0123456789; sa=n; la=" adjustment " ;;
+    ionice) sn=t; sa=cnpPu; ln=" ignore "; la=" class classdata pid pgid uid " ;;
+    time) sn=plhva; sa=fo; ln=" portability append verbose quiet help version "; la=" format output " ;;
+    sudo|doas) sn=AbEeHiKklnPSsVvB; sa=CgpRrTtUuD; ln=" login shell non-interactive preserve-env set-home stdin background reset-timestamp remove-timestamp list validate version help askpass edit "; la=" user group chdir role type prompt close-from other-user command-timeout " ;;   # -h is help or a host depending on a following word: refused
+    timeout) sn=fpv; sa=sk; ln=" foreground preserve-status verbose help version "; la=" signal kill-after " ;;
+    stdbuf) sa=ioe; la=" input output error " ;;
+    setsid) sn=cfw; ln=" ctty fork wait help version " ;;
+    xargs) sn=0oprtxeil; sa=EILnPsadJRS; ln=" null open-tty interactive no-run-if-empty verbose exit show-limits help version replace eof max-lines "; la=" delimiter arg-file max-args max-chars max-procs process-slot-var " ;;
+    sh|bash|zsh|dash|ksh) sn=abBCefhiklmnpPrstTuvVxzE; sa=oO; sn=${sn}c; la=" rcfile init-file "; ln=" login norc noprofile posix restricted verbose version help noediting " ;;
+    *) return 0 ;;   # builtin, eval, if, then, ...: a word that starts with - is an argument
+  esac
+  case "$t" in
+    --*) n=${t#--}
+      [ "$n" != split-string ] || [ "$w" != env ] || return 3
+      case "$la" in *" $n "*) return 1 ;; esac
+      case "$ln" in *" $n "*) return 0 ;; esac
+      case "$w" in sh|bash|zsh|dash|ksh) return 0 ;; esac
+      return 2 ;;
+    -*|+*) rest=${t#?}; [ -n "$rest" ] || return 2
+      i=0
+      while [ "$i" -lt "${#rest}" ]; do
+        c=${rest:$i:1}; i=$((i + 1))
+        if [ "$c" = S ] && [ "$w" = env ]; then [ "$i" -ge "${#rest}" ] && return 3; return 2; fi   # env -S 'code': the code follows as the next word (its first word is the command); glued to the option it cannot be read
+        case "$sa" in *"$c"*) if [ "$i" -ge "${#rest}" ]; then return 1; fi; return 0 ;; esac   # the rest of the word is the operand when it is attached (-uNAME)
+        case "$sn" in *"$c"*) ;; *) return 2 ;; esac
+      done
+      return 0 ;;
+  esac
+  return 2
+}
 bash_check() {
   local cmd
   cmd=$(printf '%s' "$input" | "$HH_JQ" -er '.tool_input.command | strings' 2>/dev/null) || deny "its command cannot be read"
@@ -882,6 +921,7 @@ bash_check() {
   bash_text "$cmd" "$cwd"
 }
 bash_text() {  # bash_text <command text> <cwd>: the rules for a command; a script's text is run through it again
+  local cw eo tmo skipn tb wrc uq
   local cmd="$1" cwd="$2" s seg tok toks ws i first second prev have_git="" have_push="" have_pub="" have_dock="" pkgm="" wr rt cmdw fb a b nx so seen kf kro hs hn hseen
   local -a scripts=()
   cmd=$(printf '%s\n' "$cmd" | heredoc_strip)
@@ -903,13 +943,23 @@ bash_text() {  # bash_text <command text> <cwd>: the rules for a command; a scri
     ws=($seg)                                  # whitespace tokens, "name=value" kept whole
     toks=(${seg//=/ })                         # A32 tokens
     # the command word: past wrappers, their options, numbers after them and "name=value" prefixes
-    first=""; wr=""; xa=""
+    first=""; wr=""; xa=""; cw=""; eo=""; tmo=""; skipn=""; uq=""
     for tok in ${ws[@]+"${ws[@]}"}; do
+      if [ -n "$skipn" ]; then skipn=""; continue; fi   # the operand of the wrapper's option (env -u NAME, nice -n 5, sudo -u root): not the command
       case "$tok" in *=*) [ -z "$first" ] && continue ;; esac
-      [ "$(bn "$tok")" != xargs ] || xa=1
-      case "$WRAPPERS" in *" $tok "*) wr=1; continue ;; esac
-      case "$tok" in -*) continue ;; esac
+      tb=$(bn "$tok")
+      [ "$tb" != xargs ] || xa=1
+      case "$WRAPPERS" in *" $tb "*) wr=1; cw=$tb; eo=""; tmo=""; [ "$tb" != timeout ] || tmo=1; continue ;; esac
+      if [ -n "$cw" ] && [ -z "$eo" ]; then
+        case "$tok" in
+          --) eo=1; continue ;;
+          -*|+o|+O) wrap_opt "$cw" "$tok"; wrc=$?
+            case "$wrc" in 0) continue ;; 1) skipn=1; continue ;; 3) uq=1; continue ;; *) deny "$tok is an option of $cw that the hook cannot read (it may take the command as its operand), which is not allowed while the owner is away" ;; esac ;;
+        esac
+      else case "$tok" in -*) continue ;; esac; fi
+      if [ -n "$tmo" ] && [ "$cw" = timeout ]; then tmo=""; continue; fi   # timeout's first word is its duration (5, 5s, 1.5m)
       if [ -n "$wr" ]; then case "$tok" in ''|*[!0-9]*) ;; *) continue ;; esac; fi
+      [ -z "$uq" ] || tok=${tok#[\'\"]}   # env -S 'cmd args': the quoted word is the command line's first word
       first=$tok; break
     done
     fb=$(bn "$first")
