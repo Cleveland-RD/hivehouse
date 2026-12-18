@@ -35,7 +35,7 @@ assert_eq "a second worktree with a team is listed too" "$(hh_team_roots "$home"
 rm -rf "$wt2/$T_STATE"
 assert_eq "a home with no worktrees is its own only root" "$(hh_team_roots "$(t_repo solo)" | sed "s|.*/||" | lines)" "solo "
 # a worktree entry whose own .git file does not point back is not a team root
-mkdir -p "$home/.git/worktrees/fake" "$stranger/$T_STATE"; echo "$stranger/.git" > "$home/.git/worktrees/fake/gitdir"; echo '{}' > "$stranger/$T_STATE/team.json"
+mkdir -p "$home/.git/worktrees/fake" "$stranger/$T_STATE"; echo "$stranger/.git" > "$home/.git/worktrees/fake/gitdir"; echo ../.. > "$home/.git/worktrees/fake/commondir"; echo '{}' > "$stranger/$T_STATE/team.json"
 assert_eq "an entry whose folder's .git does not point back is not a root" "$(hh_team_roots "$home" | lines)" "$home $wt1 "
 echo "gitdir: $home/.git/worktrees/fake" > "$stranger/.git"
 assert_eq "...and one that does point back is (listed in the order of the entries' names)" "$(hh_team_roots "$home" | lines)" "$home $stranger $wt1 "
@@ -51,7 +51,7 @@ assert_eq "...git was never called" "$([ -e "$T_TMP/git.called" ] && echo called
 
 echo "-- worktrees recorded with relative paths (git 2.48+ worktree.useRelativePaths)"
 wtr="$T_TMP/wtrel"; mkdir -p "$wtr/$T_STATE" "$home/.git/worktrees/wtrel"; echo '{}' > "$wtr/$T_STATE/team.json"
-echo "../../../../wtrel/.git" > "$home/.git/worktrees/wtrel/gitdir"; echo "gitdir: ../proj/.git/worktrees/wtrel" > "$wtr/.git"
+echo "../../../../wtrel/.git" > "$home/.git/worktrees/wtrel/gitdir"; echo ../.. > "$home/.git/worktrees/wtrel/commondir"; echo "gitdir: ../proj/.git/worktrees/wtrel" > "$wtr/.git"
 assert_eq "a relative pair is found" "$(hh_team_roots "$home" | lines)" "$home $wt1 $(cd "$wtr" && pwd -P) "
 assert_eq "...and hh_repo_home resolves the relative line against the .git file's folder" "$(hh_repo_home "$wtr")" "$home"
 echo "../../../../nowhere/.git" > "$home/.git/worktrees/wtrel/gitdir"
