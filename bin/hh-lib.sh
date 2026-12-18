@@ -13,10 +13,10 @@ HH_MAC_BASE='/Library/Application Support/hivehouse'   # the delegate files' fol
 HH_LINUX_BASE='/etc/hivehouse'            # the delegate files' folder on Linux
 HH_LINUX_SLOT='/var/lib/hivehouse/slot'   # the machine slot on Linux
 HH_DELEGATE_TAG='hivehouse-delegate'  # the delegate file's first word; the first line is the tag, a space and a version
-HH_DELEGATE_VERSIONS=' 1 2 3 4 5 6 '    # the versions hh_delegate_read accepts (1: hub, until, mcp; 2: adds hosts and allow; 3: adds tools; 4: adds peers; 5: adds hook=on|off; 6: adds push=)
+HH_DELEGATE_VERSIONS=' 1 2 3 4 5 6 7 '    # the versions hh_delegate_read accepts (1: hub, until, mcp; 2: adds hosts and allow; 3: adds tools; 4: adds peers; 5: adds hook=on|off; 6: adds push=; 7: adds board=)
 HH_PUSH_NEVER=' main master qa qa-postgres tenancy-lightsail prod production staging '   # branches hh-push never pushes while the owner is away, whatever push= says (compared in lower case)
 HH_DELEGATE_TOOLS=' Workflow WebFetch DesignSync ArtifactCheck PushNotification Chrome '   # the only extra tools an away session may be given (tools=); Chrome names no tool, it is the owner's switch for browser access
-HH_DELEGATE_WRITE=6                   # the version hh-hub away writes
+HH_DELEGATE_WRITE=7                   # the version hh-hub away writes
 HH_PEER_LOG='peers.jsonl'             # the hub's audit log of messages sent to a listed peer, in its $HH_HUB_DIR
 HH_CUSTOM_DIR='custom'                    # the user's overrides of the plugin's roles, rules and brief template: under a project's state folder and under the per-user home
 HH_WINDOW_DEFAULT=1000000                      # the one context window assumed when none was measured or given: Claude Code's own default, and plugin.json's three window_* defaults
@@ -981,7 +981,8 @@ hh_pane_dialog() {  # hh_pane_dialog <socket, or empty for hivehouse's own serve
 #   and, from version 4, peers=<sessions on other machines the hub may message, may be empty>
 #   and, from version 5, hook=on or hook=off (off: the away hook, bin/hh-away-hook, allows every call; versions 1 to 4 read as on)
 #   and, from version 6, push=<branch patterns hh-push may push while the owner is away, each <name>/*, may be empty; versions 1 to 5 read as empty>
-#   (version 1 is exactly the first four lines, version 2 exactly the first six, version 3 exactly seven, version 4 exactly eight, version 5 exactly nine, version 6 exactly ten)
+#   and, from version 7, board=<GitHub project numbers hh-board may write to while the owner is away, digits only, may be empty; versions 1 to 6 read as empty>
+#   (version 1 is exactly the first four lines, version 2 exactly the first six, version 3 exactly seven, version 4 exactly eight, version 5 exactly nine, version 6 exactly ten, version 7 exactly eleven)
 # with `until` in the future and at most 7 days ahead (a CronCreate heartbeat does not outlive that). HH_DELEGATE_WHY is set
 # to the first check that failed.
 # the process's real uid, read by /usr/bin/id: bash 3.2 takes UID and EUID from the environment, even under -p. One exact line, which a test rewrites.
@@ -1080,7 +1081,7 @@ hh_jq_resolve() {  # sets HH_JQ once per process, on first need (the stats cost 
   [ "$HH_JQ_DONE" = 1 ] && return 0
   HH_JQ=$(hh_jq_fixed) || HH_JQ=""; HH_JQ_DONE=1
 }
-# hh_delegate_check_list <hosts|allow|tools|peers|push> <list>: 0 when the list is valid, else 1 with HH_DELEGATE_WHY saying why. hosts: every comma-separated entry
+# hh_delegate_check_list <hosts|allow|tools|peers|push|board> <list>: 0 when the list is valid, else 1 with HH_DELEGATE_WHY saying why. hosts: every comma-separated entry
 # is [A-Za-z0-9._-]+ with at most one user@ in front, and no entry starts with - (ssh would read it as an option). allow: RESERVED in 0.5.1, so it
 # must be empty. A listed scp, rsync or sftp would reach any host, read ~/.ssh/config like ssh, and offers routes that run a program (--rsync-path,
 # sftp -b, scp -O); the push, sync and deploy words would be a standing grant of up to 7 days against "a word given for one run does not carry to
@@ -1099,6 +1100,7 @@ hh_delegate_check_list() {
               *) HH_DELEGATE_WHY="push= has an entry that is not <name>/* (one name, one slash, a star at the end): '$e'"; return 1 ;;
             esac
             case "${e%/\*}" in ''|-*|*[!${HH_LOWER}${HH_DIGITS}._-]*) HH_DELEGATE_WHY="push= has an entry whose name is not lower-case letters, digits and . _ - (not starting with -): '$e'"; return 1 ;; esac ;;
+      board) case "$e" in ''|*[!${HH_DIGITS}]*|0*) HH_DELEGATE_WHY="board= has an entry that is not a GitHub project number (digits only, not starting with 0): '$e'"; return 1 ;; esac ;;
       peers) case "$e" in ''|*[!${HH_LOWER}${HH_UPPER}${HH_DIGITS}._-]*|-*) HH_DELEGATE_WHY="peers= has an entry that is not a plain session name (letters, digits, . _ -, no spaces, brackets, commas or wildcards): '$e'"; return 1 ;; esac ;;
       hosts) case "$e" in
                ''|@*|*@|*@*@*|*[!${HH_LOWER}${HH_UPPER}${HH_DIGITS}._@-]*) HH_DELEGATE_WHY="hosts= has an entry that is not a host name or user@host: '$e'"; return 1 ;;
@@ -1109,8 +1111,8 @@ hh_delegate_check_list() {
   done
 }
 hh_delegate_read() {  # hh_delegate_read <path> <uid> [<now>]: prints "<hub><TAB><until><TAB><mcp>" when the file is valid; 1 when it is not
-  local f="$1" want="$2" now="${3:-}" hook d hub until mcp l1="" l2="" l3="" l4="" l5="" l6="" l7="" l8="" l9="" l10="" nl line dl ver hosts="" allow="" tools="" peers="" push="" want_lines
-  HH_DELEGATE_WHY=""; HH_DR_HUB=""; HH_DR_UNTIL=""; HH_DR_MCP=""; HH_DR_HOSTS=""; HH_DR_TOOLS=""; HH_DR_PEERS=""; HH_DR_HOOK=""; HH_DR_PUSH=""; HH_DR_ABSENT=""
+  local f="$1" want="$2" now="${3:-}" hook d hub until mcp l1="" l2="" l3="" l4="" l5="" l6="" l7="" l8="" l9="" l10="" l11="" nl line dl ver hosts="" allow="" tools="" peers="" push="" board="" want_lines
+  HH_DELEGATE_WHY=""; HH_DR_HUB=""; HH_DR_UNTIL=""; HH_DR_MCP=""; HH_DR_HOSTS=""; HH_DR_TOOLS=""; HH_DR_PEERS=""; HH_DR_HOOK=""; HH_DR_PUSH=""; HH_DR_BOARD=""; HH_DR_ABSENT=""
   [ -e "$f" ] || [ -L "$f" ] || HH_DR_ABSENT=1   # no file at all: not away, and nothing to explain
   [ -n "$now" ] || now=$(/bin/date +%s)
   case "$f" in /*) ;; *) HH_DELEGATE_WHY="the path is not absolute"; return 1 ;; esac
@@ -1121,14 +1123,14 @@ hh_delegate_read() {  # hh_delegate_read <path> <uid> [<now>]: prints "<hub><TAB
   hh_chain_trusted "${d%/*}" "$want" || return 1
   # up to 10 lines (one past the longest version), counted: a blank line is a line (comparing the text of the later lines to "" would let one through)
   dl=(); nl=0
-  while [ "$nl" -lt 11 ] && { IFS= read -r line || [ -n "$line" ]; }; do dl[nl]=$line; nl=$((nl + 1)); line=""; done < "$f" 2>/dev/null
-  l1=${dl[0]-}; l2=${dl[1]-}; l3=${dl[2]-}; l4=${dl[3]-}; l5=${dl[4]-}; l6=${dl[5]-}; l7=${dl[6]-}; l8=${dl[7]-}; l9=${dl[8]-}; l10=${dl[9]-}
-  case "$l1$l2$l3$l4$l5$l6$l7$l8$l9$l10" in *$'\r'*) HH_DELEGATE_WHY="the content has carriage returns"; return 1 ;; esac
+  while [ "$nl" -lt 12 ] && { IFS= read -r line || [ -n "$line" ]; }; do dl[nl]=$line; nl=$((nl + 1)); line=""; done < "$f" 2>/dev/null
+  l1=${dl[0]-}; l2=${dl[1]-}; l3=${dl[2]-}; l4=${dl[3]-}; l5=${dl[4]-}; l6=${dl[5]-}; l7=${dl[6]-}; l8=${dl[7]-}; l9=${dl[8]-}; l10=${dl[9]-}; l11=${dl[10]-}
+  case "$l1$l2$l3$l4$l5$l6$l7$l8$l9$l10$l11" in *$'\r'*) HH_DELEGATE_WHY="the content has carriage returns"; return 1 ;; esac
   ver=${l1#"$HH_DELEGATE_TAG "}
   case "$l1" in "$HH_DELEGATE_TAG "?*) ;; *) ver="" ;; esac
   case "$HH_DELEGATE_VERSIONS" in *" $ver "*) ;; *) HH_DELEGATE_WHY="the first line is not '$HH_DELEGATE_TAG <version>' with a version in:$HH_DELEGATE_VERSIONS"; return 1 ;; esac
-  case "$ver" in 1) want_lines=4 ;; 2) want_lines=6 ;; 3) want_lines=7 ;; 4) want_lines=8 ;; 5) want_lines=9 ;; *) want_lines=10 ;; esac
-  # the lines past the version's own count: none (a version 1 file has no fifth line, a version 2 file no seventh, a version 3 file no eighth, a version 4 file no ninth, a version 5 file no tenth, a version 6 file no eleventh)
+  case "$ver" in 1) want_lines=4 ;; 2) want_lines=6 ;; 3) want_lines=7 ;; 4) want_lines=8 ;; 5) want_lines=9 ;; 6) want_lines=10 ;; *) want_lines=11 ;; esac
+  # the lines past the version's own count: none (a version 1 file has no fifth line, a version 2 file no seventh, a version 3 file no eighth, a version 4 file no ninth, a version 5 file no tenth, a version 6 file no eleventh, a version 7 file no twelfth)
   [ "$nl" -le "$want_lines" ] || { HH_DELEGATE_WHY="the content is more than $want_lines lines (a version $ver file has exactly $want_lines)"; return 1; }
   hub=$l2; until=$l3
   case "$hub" in hub=/*) hub=${hub#hub=} ;; *) HH_DELEGATE_WHY="line 2 is not hub=<absolute path>"; return 1 ;; esac
@@ -1159,9 +1161,13 @@ hh_delegate_read() {  # hh_delegate_read <path> <uid> [<now>]: prints "<hub><TAB
     case "$l10" in push=*) push=${l10#push=} ;; *) HH_DELEGATE_WHY="line 10 is not push=<list>"; return 1 ;; esac
     hh_delegate_check_list push "$push" || return 1
   fi
+  if [ "$want_lines" -ge 11 ]; then
+    case "$l11" in board=*) board=${l11#board=} ;; *) HH_DELEGATE_WHY="line 11 is not board=<list>"; return 1 ;; esac
+    hh_delegate_check_list board "$board" || return 1
+  fi
   [ "$until" -gt "$now" ] || { HH_DELEGATE_WHY="the file has expired"; return 1; }
   [ "$until" -le $((now + 604800)) ] || { HH_DELEGATE_WHY="until is more than 7 days ahead"; return 1; }
-  HH_DR_HUB=$hub; HH_DR_UNTIL=$until; HH_DR_MCP=$mcp; HH_DR_HOSTS=$hosts; HH_DR_TOOLS=$tools; HH_DR_PEERS=$peers; HH_DR_HOOK=$hook; HH_DR_PUSH=$push
+  HH_DR_HUB=$hub; HH_DR_UNTIL=$until; HH_DR_MCP=$mcp; HH_DR_HOSTS=$hosts; HH_DR_TOOLS=$tools; HH_DR_PEERS=$peers; HH_DR_HOOK=$hook; HH_DR_PUSH=$push; HH_DR_BOARD=$board
   printf '%s\t%s\t%s\n' "$hub" "$until" "$mcp"
 }
 hh_delegate_now() { hh_delegate_read "$(hh_delegate_path)" 0; }
@@ -1188,14 +1194,14 @@ hh_hub_records_trusted() {
 }
 HH_DG_UID=""
 hh_delegate_mine() {
-  HH_DG_HUB=""; HH_DG_UNTIL=""; HH_DG_MCP=""; HH_DG_HOSTS=""; HH_DG_TOOLS=""; HH_DG_PEERS=""; HH_DG_HOOK=""; HH_DG_PUSH=""; HH_DG_UID=$(hh_real_uid) || HH_DG_UID=""
+  HH_DG_HUB=""; HH_DG_UNTIL=""; HH_DG_MCP=""; HH_DG_HOSTS=""; HH_DG_TOOLS=""; HH_DG_PEERS=""; HH_DG_HOOK=""; HH_DG_PUSH=""; HH_DG_BOARD=""; HH_DG_UID=$(hh_real_uid) || HH_DG_UID=""
   case "$HH_DG_UID" in ''|*[!0-9]*) HH_DG_UID=""; HH_DELEGATE_WHY="this user's id cannot be read"; return 1 ;; esac
   hh_jq_resolve
   [ -n "$HH_JQ" ] || { HH_DELEGATE_WHY="no root-owned jq was found (/usr/bin/jq, /usr/local/bin/jq or /opt/homebrew/bin/jq), so the hub's records cannot be read safely"; return 1; }
   hh_delegate_now >/dev/null || return 1
   HH_DG_HUB=$(cd "$HH_DR_HUB" 2>/dev/null && pwd -P) || { HH_DG_HUB=""; HH_DELEGATE_WHY="the hub folder $HH_DR_HUB cannot be entered"; return 1; }
   hh_hub_records_trusted "$HH_DG_HUB" "$HH_DG_UID" || { HH_DG_HUB=""; return 1; }
-  HH_DG_UNTIL=$HH_DR_UNTIL; HH_DG_MCP=$HH_DR_MCP; HH_DG_HOSTS=$HH_DR_HOSTS; HH_DG_TOOLS=$HH_DR_TOOLS; HH_DG_PEERS=$HH_DR_PEERS; HH_DG_HOOK=$HH_DR_HOOK; HH_DG_PUSH=$HH_DR_PUSH
+  HH_DG_UNTIL=$HH_DR_UNTIL; HH_DG_MCP=$HH_DR_MCP; HH_DG_HOSTS=$HH_DR_HOSTS; HH_DG_TOOLS=$HH_DR_TOOLS; HH_DG_PEERS=$HH_DR_PEERS; HH_DG_HOOK=$HH_DR_HOOK; HH_DG_PUSH=$HH_DR_PUSH; HH_DG_BOARD=$HH_DR_BOARD
 }
 # hh_hub_root_here: 0 when the caller's project is a hub's root, setting HH_HUB_ROOT_HERE to it: HH_PROJECT when set, else the git root, else the cwd (never a
 # parent folder: the projects of a hub live inside its folder). A hub's root is a folder holding a real (not linked) $HH_HUB_DIR/.
@@ -1269,13 +1275,13 @@ hh_claude_trusts() {
 # home is listed in the hub that file names, and the caller's own Claude carries the away marker in its launch environment
 # (hh_away_caller). The owner's own unmarked sessions and a plain shell never get it. Nothing here is read from an argument or a
 # setting the caller can write.
-HH_DG_HUB=""; HH_DG_UNTIL=""; HH_DG_MCP=""; HH_DG_PROJECT=""; HH_DG_HOOK=""; HH_DR_HOOK=""; HH_DG_PUSH=""; HH_DR_PUSH=""   # set here as the library loads, whatever the environment held: the hook switch comes only from the file
+HH_DG_HUB=""; HH_DG_UNTIL=""; HH_DG_MCP=""; HH_DG_PROJECT=""; HH_DG_HOOK=""; HH_DR_HOOK=""; HH_DG_PUSH=""; HH_DR_PUSH=""; HH_DG_BOARD=""; HH_DR_BOARD=""   # set here as the library loads, whatever the environment held: the hook switch comes only from the file
 hh_delegate_for_project() {  # hh_delegate_for_project <project root>: 0 when delegate is valid and that root is a listed home or one of its team roots; sets HH_DG_*
   local hub r name home abs t
   HH_DG_PROJECT=""
   hh_delegate_mine || return 1
   hub=$HH_DG_HUB
-  r=$(cd "$1" 2>/dev/null && pwd -P) || { HH_DG_HUB=""; HH_DG_UNTIL=""; HH_DG_MCP=""; HH_DG_HOOK=""; HH_DG_PUSH=""; return 1; }
+  r=$(cd "$1" 2>/dev/null && pwd -P) || { HH_DG_HUB=""; HH_DG_UNTIL=""; HH_DG_MCP=""; HH_DG_HOOK=""; HH_DG_PUSH=""; HH_DG_BOARD=""; return 1; }
   while IFS=$'\t' read -r name home; do
     case "$home" in /*) abs=$home ;; *) abs="$hub/$home" ;; esac
     abs=$(cd "$abs" 2>/dev/null && pwd -P) || continue
@@ -1287,7 +1293,7 @@ hh_delegate_for_project() {  # hh_delegate_for_project <project root>: 0 when de
       HH_DG_PROJECT=$name; return 0
     done < <(hh_team_roots "$abs")
   done < <("$HH_JQ" -r '.projects[]? | [.name, .home] | @tsv' "$hub/$HH_HUB_DIR/projects.json" 2>/dev/null)
-  HH_DG_HUB=""; HH_DG_UNTIL=""; HH_DG_MCP=""; HH_DG_HOOK=""; HH_DG_PUSH=""
+  HH_DG_HUB=""; HH_DG_UNTIL=""; HH_DG_MCP=""; HH_DG_HOOK=""; HH_DG_PUSH=""; HH_DG_BOARD=""
   return 1
 }
 hh_away_caller() {  # 0 the caller's Claude carries the away marker; 1 it does not (or there is no Claude: a plain shell); 2 its environment cannot be read
@@ -1350,6 +1356,38 @@ hh_safe_git_setup() {
   else h=$(/usr/bin/getent passwd "$u" 2>/dev/null | /usr/bin/cut -d: -f6); fi
   case "$h" in /*) ;; *) HH_PUSH_WHY="this account's home folder cannot be read from the account database"; return 1 ;; esac
   HH_GIT=(/usr/bin/env -i "HOME=$h" PATH=/usr/bin:/bin LC_ALL=C /usr/bin/git -c core.hooksPath=/dev/null -c core.fsmonitor=false)
+}
+# hh_board_gh: prints the gh hh-board runs: the first executable of a fixed list, never a PATH lookup (a fake gh first on PATH is the caller's to put there).
+# The one line a test rewrites to name a fixture.
+hh_board_gh_candidates() { echo '/opt/homebrew/bin/gh /usr/local/bin/gh /usr/bin/gh'; }
+hh_board_gh() { local c; for c in $(hh_board_gh_candidates); do [ -x "$c" ] && { printf '%s\n' "$c"; return 0; }; done; return 1; }
+# hh_board_repo_ok <owner/name>: 0 when that GitHub repository is the origin remote of one of the repositories of the caller's project in the hub's
+# projects.json (the home and its repos; the caller's project is the entry whose home is the repository home of the working folder, or a worktree of it).
+# HH_BOARD_WHY says why not. Run after hh_delegate_mine and hh_safe_git_setup.
+HH_BOARD_WHY=""
+hh_board_repo_ok() {
+  local want top home name h abs r url o
+  HH_BOARD_WHY=""
+  want=$(printf '%s' "$1" | /usr/bin/tr 'A-Z' 'a-z')
+  top=$(pwd -P) || { HH_BOARD_WHY="the working folder cannot be read"; return 1; }
+  while [ ! -e "$top/.git" ]; do [ "$top" != / ] && [ -n "$top" ] || { HH_BOARD_WHY="not inside a repository"; return 1; }; top=${top%/*}; done
+  home=$(hh_repo_home "${top:-/}") || { HH_BOARD_WHY="this repository's home cannot be proved"; return 1; }
+  hh_safe_git_setup || { HH_BOARD_WHY=$HH_PUSH_WHY; return 1; }
+  while IFS=$'\t' read -r name h; do
+    case "$h" in /*) abs=$h ;; *) abs="$HH_DG_HUB/$h" ;; esac
+    abs=$(cd -P "$abs" 2>/dev/null && pwd -P) || continue
+    [ "$abs" = "$home" ] || continue
+    while IFS= read -r r; do
+      case "$r" in /*) ;; *) r="$HH_DG_HUB/$r" ;; esac
+      r=$(cd -P "$r" 2>/dev/null && pwd -P) || continue
+      url=$("${HH_GIT[@]}" -C "$r" remote get-url origin 2>/dev/null) || continue
+      o=${url%.git}; o=${o#git@github.com:}; o=${o#ssh://git@github.com/}; o=${o#https://github.com/}; o=${o#http://github.com/}
+      o=$(printf '%s' "$o" | /usr/bin/tr 'A-Z' 'a-z')
+      [ "$o" = "$want" ] && return 0
+    done < <(printf '%s\n' "$abs"; "$HH_JQ" -r --arg n "$name" '.projects[]? | select(.name == $n) | .repos[]?' "$HH_DG_HUB/$HH_HUB_DIR/projects.json" 2>/dev/null)
+    HH_BOARD_WHY="none of this project's repositories has origin $1"; return 1
+  done < <("$HH_JQ" -r '.projects[]? | .name as $n | ([.home] + [.repos[]?])[] | [$n, .] | @tsv' "$HH_DG_HUB/$HH_HUB_DIR/projects.json" 2>/dev/null)
+  HH_BOARD_WHY="this repository ($home) is neither the home nor a repository of a project in the hub's projects.json"; return 1
 }
 hh_push_never() {  # hh_push_never <branch>: 0 when the branch is one hh-push never pushes while the owner is away (HH_PUSH_NEVER, any case)
   local lc; lc=$(printf '%s' "$1" | /usr/bin/tr 'A-Z' 'a-z')

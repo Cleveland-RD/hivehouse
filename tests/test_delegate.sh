@@ -153,7 +153,7 @@ mk3 "tools="; ok_; assert_eq "a v3 file reads as hook on" "$HH_DR_HOOK" "on"
 mk2 "hosts=" "allow="; ok_; assert_eq "a v2 file reads as hook on" "$HH_DR_HOOK" "on"
 mkf; ok_; assert_eq "a v1 file reads as hook on" "$HH_DR_HOOK" "on"
 mk5 "hook=off"; ok_; mk5 "hook=zzz"; ok_ && bad "(v5 hook=zzz is valid)" || assert_eq "an invalid file leaves no hook value behind" "$HH_DR_HOOK" ""
-assert_eq "HH_DELEGATE_WRITE is 6" "$HH_DELEGATE_WRITE" "6"
+assert_eq "HH_DELEGATE_WRITE is 7" "$HH_DELEGATE_WRITE" "7"
 
 # a blank line past the version's count is a line (the content is exactly 4 or 6 lines, a blank one included)
 mkf; printf "$T_DELEGATE_LINE1"'\nhub=/work\nuntil=%s\nmcp=\n\n' "$((NOW + 60))" > "$F"; ok_ && bad "a v1 file with a blank 5th line is valid" || ok "a v1 file with a blank 5th line is refused"

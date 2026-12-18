@@ -987,6 +987,8 @@ bash_text() {  # bash_text <command text> <cwd>: the rules for a command; a scri
       for tok in ${ws[@]+"${ws[@]}"}; do [ "$prev" = -- ] && { cmdw=$(bn "$tok"); break; }; prev=$tok; done
     fi
     case "$cmdw" in
+      hh-board) # only when the owner allowed boards with board= in the root-owned file; hh-board then decides the board, the repository and the status itself
+        hh_delegate_mine && [ "$HH_DG_HUB" = "$HUB" ] && [ -n "$HH_DG_BOARD" ] || deny "hh-board is not allowed while the owner is away (the owner's delegate file has no board= for it)" ;;
       hh-push) # only when the owner allowed branches with push= in the root-owned file; hh-push then decides the branch, the remote and the repository itself
         hh_delegate_mine && [ "$HH_DG_HUB" = "$HUB" ] && [ -n "$HH_DG_PUSH" ] || deny "hh-push is not allowed while the owner is away (the owner's delegate file has no push= for it)" ;;
       hh-remote-sync) deny "hh-remote-sync is not allowed while the owner is away" ;;

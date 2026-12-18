@@ -42,7 +42,7 @@ for v in 5 4 3 2 1; do
   chmod 644 "$F"; ok_ && assert_eq "a version $v file is still read, with no push allowance" "${HH_DR_PUSH-}" "" || bad "version $v refused: $HH_DELEGATE_WHY"
 done
 mk6 "dias/*"; ok_; mk6 "dias"; ok_ || assert_eq "an invalid file leaves no push value behind" "${HH_DR_PUSH-}" ""
-assert_eq "HH_DELEGATE_WRITE is 6" "$HH_DELEGATE_WRITE" "6"
+assert_eq "HH_DELEGATE_WRITE is 7" "$HH_DELEGATE_WRITE" "7"
 assert_eq "the never-list is one line in hh-lib.sh" "$(grep -c "^HH_PUSH_NEVER=' main master qa qa-postgres tenancy-lightsail prod production staging '" "$HH_REPO_ROOT/bin/hh-lib.sh")" "1"
 
 # ---- the never-list ----

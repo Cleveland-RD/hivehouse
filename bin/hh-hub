@@ -62,7 +62,7 @@ USAGE="usage: hh-hub init
        hh-hub dialog <project> [<agent>[@<team root>]]
        hh-hub window <project> <agent>[@<team root>] <tokens>   (sets the agent's context window in its team.json record; the hub only)
        hh-hub type <project> [<agent>[@<team root>]]   (stdin: one line, a slash command or text; typed into the recorded pane of the project's orchestrator or that agent when it is idle; the hub only)
-       hh-hub away --until <time> [--mcp-allow <list>] [--remote-allow <ssh hosts>] [--tools <list>] [--chrome] [--peers <session names>] [--push <name/*,...>] [--no-hook] [--allow (reserved)]
+       hh-hub away --until <time> [--mcp-allow <list>] [--remote-allow <ssh hosts>] [--tools <list>] [--chrome] [--peers <session names>] [--push <name/*,...>] [--board <numbers>] [--no-hook] [--allow (reserved)]
        hh-hub away-args                               (the hub's away start, one item per line: env NAME=value, then arg <item>)
        hh-hub back
        hh-hub decide <task id> --reason <one line>      (stdin: the question, a line === ANSWER ===, the answer)
@@ -1348,12 +1348,12 @@ away)
   # Prints what the owner pastes to turn delegate mode on: the sudo lines that make the root-owned delegate file, and the
   # hub's own start line (marked and in bypass). hivehouse never runs sudo itself, so a changed
   # script cannot take the password, and the owner sees what runs as root. The hub is found from the cwd alone.
-  until=""; allow=""; rhosts=""; rcmds=""; rtools=""; rpeers=""; rpush=""; hookv=on; rchrome=0
+  until=""; allow=""; rhosts=""; rcmds=""; rtools=""; rpeers=""; rpush=""; rboard=""; hookv=on; rchrome=0
   while [ $# -gt 0 ]; do
     if [ "$1" = --no-hook ]; then hookv=off; shift; continue; fi
     if [ "$1" = --chrome ]; then rchrome=1; shift; continue; fi
     [ $# -ge 2 ] || hh_die 64 "$USAGE"
-    case "$1" in --until) until="$2" ;; --mcp-allow) allow="$2" ;; --remote-allow) rhosts="$2" ;; --tools) rtools="$2" ;; --peers) rpeers="$2" ;; --push) rpush="$2" ;; --allow) rcmds="$2" ;; *) hh_die 64 "$USAGE" ;; esac
+    case "$1" in --until) until="$2" ;; --mcp-allow) allow="$2" ;; --remote-allow) rhosts="$2" ;; --tools) rtools="$2" ;; --peers) rpeers="$2" ;; --push) rpush="$2" ;; --board) rboard="$2" ;; --allow) rcmds="$2" ;; *) hh_die 64 "$USAGE" ;; esac
     shift 2
   done
   [ -n "$until" ] || hh_die 64 "$USAGE"
@@ -1369,6 +1369,7 @@ away)
   [ "$rchrome" = 0 ] || case ",$rtools," in *,Chrome,*) ;; *) rtools="${rtools:+$rtools,}Chrome" ;; esac
   hh_delegate_check_list peers "$rpeers" || hh_die 4 "--peers: $HH_DELEGATE_WHY"
   hh_delegate_check_list push "$rpush" || hh_die 4 "--push: $HH_DELEGATE_WHY"
+  hh_delegate_check_list board "$rboard" || hh_die 4 "--board: $HH_DELEGATE_WHY"
   now=$(/bin/date +%s)
   case "$until" in
     *[!0-9]*)
@@ -1421,7 +1422,7 @@ away)
   echo "# Away until $(epoch_local "$epoch") (at most 7 days). Paste these lines in a terminal: hivehouse never runs sudo, and what runs as root is only this."
   echo "# This file is for $(/usr/bin/id -un) (uid $(/usr/bin/id -u)): one file for each user, so another user on this machine is not away. The uid is written into the lines, so an administrator can paste these lines from another account."
   printf 'sudo mkdir -p -- %q\n' "$dir"
-  printf "printf '%%s\\\\n' %q %q %q %q %q %q %q %q %q %q | sudo tee -- %q > /dev/null\n" "$HH_DELEGATE_TAG $HH_DELEGATE_WRITE" "hub=$root" "until=$epoch" "mcp=$allow" "hosts=$rhosts" "allow=$rcmds" "tools=$rtools" "peers=$rpeers" "hook=$hookv" "push=$rpush" "$file"
+  printf "printf '%%s\\\\n' %q %q %q %q %q %q %q %q %q %q %q | sudo tee -- %q > /dev/null\n" "$HH_DELEGATE_TAG $HH_DELEGATE_WRITE" "hub=$root" "until=$epoch" "mcp=$allow" "hosts=$rhosts" "allow=$rcmds" "tools=$rtools" "peers=$rpeers" "hook=$hookv" "push=$rpush" "board=$rboard" "$file"
   printf 'sudo chown -- root:%s %q %q %q\n' "$grp" "$base" "$dir" "$file"
   printf 'sudo chmod -- 0755 %q %q\n' "$base" "$dir"
   printf 'sudo chmod -- 0644 %q\n' "$file"
@@ -1459,6 +1460,8 @@ away)
   nev=${HH_PUSH_NEVER# }; nev=${nev% }; nvl=${nev##* }; nev="${nev% *}"; nev="${nev// /, } or $nvl"
   if [ -n "$rpush" ]; then echo "# Pushes allowed while away: hh-push (and only hh-push) may push a branch matching $rpush, never $nev, to a configured remote, from a project home or a worktree of one; a raw git push stays refused."
   else echo "# No push is allowed while away: hh-push and git push are both refused (--push <name>/* lets hh-push push the branches you name)."; fi
+  if [ -n "$rboard" ]; then echo "# Boards writable while away: hh-board (and only hh-board) may set a card's Status to an existing option, or add one comment to an issue, on GitHub project number(s) $rboard, for issues of the project's own repositories; a raw gh write stays refused."
+  else echo "# No project board is writable while away: hh-board and every gh write are refused (--board <project numbers> lets hh-board move cards and comment)."; fi
   if [ "$hookv" = off ]; then echo "# hook=off: after it has read the call and the session's launch variables, hivehouse's away hook allows every tool call of the away sessions and does not check this user's away sessions; your own guard has to. Launching in bypass, hh-push, hh-remote-sync, hh-cleanup --finish and the hub's screen hook are unchanged."
   else echo "# hook=on: hivehouse's away hook checks every tool call of the away sessions (--no-hook turns it off)."; fi
   echo "# When you are back, run hh-hub back." ;;

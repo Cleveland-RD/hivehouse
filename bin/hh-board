@@ -1,0 +1,81 @@
+#!/bin/bash -p
+# hh-board: two writes to a GitHub project board, and nothing else.
+#   hh-board status <org> <project number> <issue url> <status name>   set the Status of the item whose content is that issue to an EXISTING option
+#   hh-board comment <issue url>                                       add one comment to that issue; the text comes from stdin
+# While the owner's delegate file is present, or the call is marked, it runs only when the file is valid and lists the project number in board=
+# (comment: any board=), the issue's repository is one of the repositories of the caller's project in the hub's projects.json (owner/name of the
+# issue URL against each repo's origin remote), and the caller has set none of GH_*, GITHUB_*. gh is a fixed absolute path run with a cleared
+# environment. Without a file and without the marker it works the same minus those checks. Exit: 0 done, 2 not inside a repository or a
+# lookup found nothing, 4 refused (nothing written), 5 gh failed, 64 usage.
+set -u
+HH_BIN=${0%/*}; [ "$HH_BIN" != "$0" ] || HH_BIN=.   # parameter expansion, never dirname
+. "$HH_BIN/hh-lib.sh"
+USAGE="usage: hh-board status <org> <project number> <issue url> <status name> | hh-board comment <issue url>   (the comment text on stdin)"
+[ $# -ge 1 ] || hh_die 64 "$USAGE"
+form=$1; shift
+case "$form" in
+  status) [ $# -eq 4 ] || hh_die 64 "$USAGE"; org=$1; num=$2; url=$3; sname=$4 ;;
+  comment) [ $# -eq 1 ] || hh_die 64 "$USAGE"; url=$1; org=""; num=""; sname="" ;;
+  *) hh_die 64 "$USAGE" ;;
+esac
+hh_push_guarded; guarded=$?
+[ "$guarded" -ne 2 ] || hh_die 4 "hh-board: this session's launch environment cannot be read, so the away marker cannot be checked"
+# the arguments, before anything runs
+case "$url" in
+  https://github.com/*/*/issues/*) rest=${url#https://github.com/}; iown=${rest%%/*}; rest=${rest#*/}; irepo=${rest%%/*}; inum=${rest#*/issues/} ;;
+  *) hh_die 4 "hh-board: the issue must be an https://github.com/<owner>/<repo>/issues/<number> URL: $url" ;;
+esac
+case "$iown" in ''|*[!A-Za-z0-9-]*|-*) hh_die 4 "hh-board: the issue's owner is not a GitHub name: $iown" ;; esac
+case "$irepo" in ''|*[!A-Za-z0-9._-]*|.|..) hh_die 4 "hh-board: the issue's repository is not a GitHub repository name: $irepo" ;; esac
+case "$inum" in ''|*[!0-9]*|0*) hh_die 4 "hh-board: the issue number is not a number: $inum" ;; esac
+if [ "$form" = status ]; then
+  case "$org" in ''|*[!A-Za-z0-9-]*|-*) hh_die 4 "hh-board: the organisation is not a GitHub name: $org" ;; esac
+  case "$num" in ''|*[!0-9]*|0*) hh_die 4 "hh-board: the project number is not a number: $num" ;; esac
+  case "$sname" in ''|*[[:cntrl:]]*) hh_die 4 "hh-board: the status name is empty or has a control character" ;; esac
+  [ "${#sname}" -le 100 ] || hh_die 4 "hh-board: the status name is at most 100 characters"
+else
+  text=$(cat; printf x); text=${text%x}
+  [ -n "${text//[[:space:]]/}" ] || hh_die 4 "hh-board: the comment is empty"
+  [ "${#text}" -le 20000 ] || hh_die 4 "hh-board: the comment is at most 20000 bytes"
+fi
+GH=""
+if [ "$guarded" -eq 0 ]; then
+  hh_env_refuse GH_ GITHUB_ || hh_die 4 "hivehouse's away mode refuses this call: $HH_ENV_WHY (unset it)"
+  hh_jq_resolve; [ -n "$HH_JQ" ] || hh_die 4 "hh-board: no root-owned jq was found, so the hub's records cannot be read safely"
+  hh_delegate_mine || hh_die 4 "hh-board: the owner's away file is expired or not valid ($HH_DELEGATE_WHY): nothing is written until the owner runs hh-hub back, or renews it with hh-hub away"
+  [ -n "${HH_AWAY_HUB:-}" ] && ahub=$(cd -P "$HH_AWAY_HUB" 2>/dev/null && pwd -P) || hh_die 4 "hh-board: the session's hub (HH_AWAY_HUB) cannot be read"
+  [ "$ahub" = "$HH_DG_HUB" ] || hh_die 4 "hh-board: the delegate file names another hub than this session's"
+  [ -n "$HH_DG_BOARD" ] || hh_die 4 "hh-board: the owner's delegate file lists no board (board= is empty)"
+  if [ "$form" = status ]; then
+    case ",$HH_DG_BOARD," in *",$num,"*) ;; *) hh_die 4 "hh-board: project $num is not one of the boards the owner allowed (board=$HH_DG_BOARD)" ;; esac
+  fi
+  hh_board_repo_ok "$iown/$irepo" || hh_die 4 "hh-board: $iown/$irepo is not a repository of this project in the hub's projects.json ($HH_BOARD_WHY)"
+  hh_safe_git_setup || hh_die 4 "hh-board: $HH_PUSH_WHY"
+  JQ=$HH_JQ
+else
+  JQ=$(command -v jq) || hh_die 2 "hh-board: jq is not installed"
+fi
+GH=$(hh_board_gh) || hh_die 4 "hh-board: no gh was found at a fixed path (/opt/homebrew/bin/gh, /usr/local/bin/gh, /usr/bin/gh)"
+if [ "$guarded" -eq 0 ]; then
+  home=${HH_GIT[2]#HOME=}
+  gh() { /usr/bin/env -i "HOME=$home" PATH=/usr/bin:/bin LC_ALL=C "$GH" "$@"; }
+else
+  gh() { "$GH" "$@"; }
+fi
+if [ "$form" = comment ]; then
+  printf '%s' "$text" | gh issue comment "$url" --body-file - >/dev/null || hh_die 5 "gh could not add the comment"
+  echo "commented on $url"; exit 0
+fi
+# status: the project, its Status field and the named option must exist; the item is the one whose content is the issue
+pj=$(gh project view "$num" --owner "$org" --format json 2>/dev/null) || hh_die 5 "gh could not read project $num of $org"
+pid=$(printf '%s' "$pj" | "$JQ" -r '.id // empty') || pid=""; [ -n "$pid" ] || hh_die 2 "hh-board: project $num of $org has no id"
+fl=$(gh project field-list "$num" --owner "$org" --format json 2>/dev/null) || hh_die 5 "gh could not read the fields of project $num"
+fid=$(printf '%s' "$fl" | "$JQ" -r '[.fields[]? | select(.name == "Status" and (.options? != null))][0].id // empty')
+[ -n "$fid" ] || hh_die 2 "hh-board: project $num has no single-select field named Status"
+oid=$(printf '%s' "$fl" | "$JQ" -r --arg n "$sname" '[.fields[]? | select(.name == "Status") | .options[]? | select(.name == $n)][0].id // empty')
+[ -n "$oid" ] || hh_die 4 "hh-board: '$sname' is not an existing option of the Status field of project $num (options are never created)"
+il=$(gh project item-list "$num" --owner "$org" --format json --limit 1000 2>/dev/null) || hh_die 5 "gh could not list the items of project $num"
+iid=$(printf '%s' "$il" | "$JQ" -r --arg u "$url" '[.items[]? | select(.content.url == $u)][0].id // empty')
+[ -n "$iid" ] || hh_die 2 "hh-board: no item of project $num has $url as its content"
+gh project item-edit --id "$iid" --project-id "$pid" --field-id "$fid" --single-select-option-id "$oid" >/dev/null || hh_die 5 "gh could not set the status"
+echo "set the status of $url to '$sname' on project $num of $org"

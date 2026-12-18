@@ -30,8 +30,9 @@ assert_contains "the pitch: it keeps pushes, deploys and spending for the owner"
 grep -qE '^#+ Customising what away mode allows' "$HH_REPO_ROOT/docs/away-mode.md" && ok "the delegate section has Customising what away mode allows" || bad "the delegate section has Customising what away mode allows"
 away=$(awk '/^#+ Customising what away mode allows/{f=1;next} /^#+ /{f=0} f' "$HH_REPO_ROOT/docs/away-mode.md" | tr '\n' ' ' | sed 's/  */ /g')
 for w in '--remote-allow' '--allow' 'sudo' 'by hand' 'settings'; do assert_contains "Customising what away mode allows mentions $w" "$away" "$w"; done
-assert_contains "the delegate file's version 6 is described" "$RD" "Line 1 is \`$T_DELEGATE_TAG 6\`"
+assert_contains "the delegate file's version 7 is described" "$RD" "Line 1 is \`$T_DELEGATE_TAG 7\`"
 assert_contains "...with its push line" "$RD" "\`push=<list>\` (line 10"
+assert_contains "...and its board line" "$RD" "\`board=<list>\` (line 11"
 assert_contains "...and the push option in the switching-on usage line" "$(grep '^\*\*Switching it on and off.\*\*' "$HH_REPO_ROOT/docs/away-mode.md")" "[--push <name/*,...>]"
 assert_contains "...and what push= allows and refuses" "$RD" "A raw \`git push\`, \`git push -f\`, \`docker push\` and \`hh-remote-sync\` stay refused exactly as before"
 assert_contains "...with the never-list" "$RD" "main, master, qa, qa-postgres, tenancy-lightsail, prod, production or staging in any case"
@@ -51,7 +52,7 @@ assert_contains "...and what stays" "$RD" "bypass launches still need the valid 
 assert_contains "...and that the owner's own guard has to check" "$RD" "so the owner's own guard has to"
 assert_contains "the switching-on usage line names --tools" "$(grep '^\*\*Switching it on and off.\*\*' "$HH_REPO_ROOT/docs/away-mode.md")" "[--tools <list>]"
 assert_contains "...and version 1 is still read" "$RD" "is still read, with no hosts"
-assert_contains "...and a file is exactly the lines of its version" "$RD" "exactly the lines of its version (four for version 1, six for version 2, seven for version 3, eight for version 4, nine for version 5, whose line 9 must be exactly \`hook=on\` or \`hook=off\`, ten for version 6, whose line 10 must be \`push=\` and a list)"
+assert_contains "...and a file is exactly the lines of its version" "$RD" "exactly the lines of its version (four for version 1, six for version 2, seven for version 3, eight for version 4, nine for version 5, whose line 9 must be exactly \`hook=on\` or \`hook=off\`, ten for version 6, whose line 10 must be \`push=\` and a list, eleven for version 7, whose line 11 must be \`board=\` and a list)"
 assert_eq "...and no longer says the file is exactly four lines" "$(printf '%s' "$RD" | grep -c 'exactly those four lines')" 0
 for w in '`ssh -F none [-T] [-o ConnectTimeout=<digits>] [-o BatchMode=yes] <host> <command>`' 'names from your `~/.ssh/config` are not usable while away' \
          '`git status` and `git diff` are not allowed' 'its first word must be one of a read-only list' '`~/.ssh/` is protected in away sessions' \
