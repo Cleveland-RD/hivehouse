@@ -7,6 +7,8 @@
 # The guard cannot see a call that does not go through it: a pane's shell that rebuilds PATH, or a tool that puts another
 # folder before tests/bin (hh-remote-sync's start-agent puts the Homebrew folder first). HH_TMUX_SOCKET and TMUX_TMPDIR,
 # both inside the run folder, are all that hold those.
+# A refused call fails the test file however that file ends (lib.sh's t_exit; the last cases here), and also in a file that
+# never calls t_setup, where there is no run folder: every call is refused there, noted in T_STRAY and reported.
 . "$(dirname "$0")/lib.sh"
 # A short scratch folder of this test's own holds its TMPDIR: t_setup sweeps stopped runs with the fake tmux, which would
 # delete another run's folder and leave its server running. TMPDIR is a folder inside the scratch folder and is put back
@@ -101,6 +103,7 @@ refused "nor is another real folder one" env T_RUN_DIR="$OUT" "$SHIM" -S "$OUT/s
 refused "no tmux named behind the guard, which never goes looking for one" env -u T_REAL_TMUX "$SHIM" -S "$HH_TMUX_SOCKET" list-sessions
 assert_contains "a refusal is kept for the run" "$(cat "$T_TMP/tmux.refused" 2>/dev/null)" "$OUT/s"
 rm -f "$T_TMP/tmux.refused"   # the refusals above are this test's own
+[ -z "${T_STRAY:-}" ] || rm -f "$T_STRAY"   # those made with no run folder among them
 
 echo "-- the product's tmux calls, from a test"
 . "$HH_REPO_ROOT/bin/hh-lib.sh"
@@ -115,6 +118,40 @@ echo "-- a test that made a refused call fails"
 out=$(bash -c '. "$1"; t_setup; tmux -S "$2" list-sessions 2>/dev/null; t_done' _ "$HH_REPO_ROOT/tests/lib.sh" "$OUT/elsewhere" 2>&1 </dev/null); rc=$?
 [ "$rc" -ne 0 ] && ok "t_done fails it, though the test ignored the refusal" || bad "a test that reached for another server passed"
 assert_contains "...and names the call" "$out" "$OUT/elsewhere"
+
+echo "-- ...however the file ends"
+# ends <what> <status> <line>...: a test file of those lines, run as a test is, exits with that status. CALL in a line is a
+# refused call whose own failure the file ignores; a file that made one must also name it.
+ELSEWHERE="$OUT/ignored"
+ends() {
+  local what="$1" want="$2" f="$T_TMP/ends.sh" line out rc; shift 2
+  printf '. "%s"\n' "$HH_REPO_ROOT/tests/lib.sh" > "$f"
+  for line in "$@"; do printf '%s\n' "${line//CALL/tmux -S \"$ELSEWHERE\" list-sessions 2>/dev/null}" >> "$f"; done
+  out=$(bash "$f" 2>&1 </dev/null); rc=$?
+  assert_eq "$what: exit $want" "$rc" "$want"
+  case "$*" in *CALL*) assert_contains "...and names the call" "$out" "$ELSEWHERE" ;; esac
+  ENDS_OUT=$out
+}
+ends "t_teardown before t_done" 1 t_setup CALL t_teardown t_done
+ends "falls off the end, the last command succeeding" 1 t_setup CALL true
+ends "exit 0" 1 t_setup CALL 'exit 0'
+ends "a status that was not zero stays" 3 t_setup CALL 'exit 3'
+ends "a signal's status stays" 143 t_setup CALL 'kill -TERM $$' 'sleep 1'
+ends "a failed assertion and a refusal" 1 t_setup 'assert_eq x 1 2' CALL t_done
+ends "t_teardown and nothing after it" 1 t_setup CALL t_teardown
+ends "a call after t_teardown" 1 t_setup t_teardown CALL true
+ends "the file's own EXIT trap" 1 t_setup "trap 'echo own-trap-ran' EXIT" CALL true
+assert_contains "...which still runs" "$ENDS_OUT" "own-trap-ran"
+ends "no t_setup" 1 CALL true
+ends "no t_setup and an own EXIT trap" 1 "trap 'echo own-trap-ran' EXIT" CALL 'exit 0'
+assert_contains "...which still runs" "$ENDS_OUT" "own-trap-ran"
+ends "no refused call" 0 t_setup true
+ends "no refused call, exit 3" 3 t_setup 'exit 3'
+ends "no refused call, no t_setup" 0 true
+ends "no refused call, an own EXIT trap" 0 "trap 'echo own-trap-ran' EXIT" true
+assert_contains "...which still runs" "$ENDS_OUT" "own-trap-ran"
+ends "no refused call, an own trap taken back" 0 "trap 'echo own-trap-ran' EXIT" 'trap - EXIT' true
+case "$ENDS_OUT" in *own-trap-ran*) bad "a trap that was taken back ran" ;; *) ok "...which does not run" ;; esac
 
 echo "-- a harness that cannot prove the guard does not start"
 mkdir -p "$T_TMP/copy/tests"; cp "$HH_REPO_ROOT/tests/lib.sh" "$T_TMP/copy/tests/lib.sh"; t_plugin_beside "$T_TMP/copy/tests"   # no tests/bin beside it
