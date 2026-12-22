@@ -237,9 +237,9 @@ pass; listed "for an agent the same is no GO" quiet "no_go "
 member hub; : > "$TR/s-hub.jsonl"; rec hub idle '.name = "hub"'
 jq -nc --arg p "$(pid_of hub)" --arg s "$(hh_lstart "$(pid_of hub)")" '{name:"hub", claude_pid:$p, claude_started:$s, session_id:"s-hub"}' > "$HD/hub.json"
 jq 'del(.agents[] | select(.name == "hub"))' "$ST/team.json" > "$ST/team.json.n" && mv "$ST/team.json.n" "$ST/team.json"
-clear_all; cleared hub 8
+clear_all; : > "$TR/s-hub.jsonl"; cleared hub 8
 pass; listed "the hub, cleared eight minutes ago, not yet" hub ""
-clear_all; cleared hub 12
+clear_all; : > "$TR/s-hub.jsonl"; cleared hub 12
 pass; listed "the hub, cleared with nothing started since" hub "idle "
 ended hub 14
 pass; listed "...and working again, not listed" hub ""
