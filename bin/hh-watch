@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# What a team may be stalled on, read from what its sessions recorded and written to watch.json: no model, nothing installed, off until
+# somebody runs it. It types nothing, stops nothing and edits no other file: a script never speaks as the owner. From the hub's folder
+# it covers every project of the hub; from inside a project, that project's teams.
+#   hh-watch --once | --loop (a pass every 15 minutes) | --list [--json] | --line (the command to run; starts nothing)
+# Exit: 2 no hub or project here, 3 the state folder is tracked, 4 another watcher holds the lock, 64 usage.
+set -u
+. "$(dirname "$0")/hh-lib.sh"
+HH_BIN=$(cd "$(dirname "$0")" && pwd -P)
+USAGE="usage: hh-watch --once | --loop | --list [--json] | --line"
+EVERY=900
+# minutes: an idle or erred session, a verdict not passed on, a rotated or cleared session with nothing started, a busy session writing nothing
+IDLE_MIN=20; RELAY_MIN=10; GO_MIN=10; BUSY_MIN=30
+
+cmd=""; json=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --once|--loop|--list|--line) [ -z "$cmd" ] || hh_die 64 "$USAGE"; cmd=${1#--} ;;
+    --json) json=1 ;;
+    *) hh_die 64 "$USAGE" ;;
+  esac
+  shift
+done
+[ -n "$cmd" ] && { [ "$json" = 0 ] || [ "$cmd" = list ]; } || hh_die 64 "$USAGE"
+
+# which of the two this is: the hub's folder itself, else the project around the cwd, else a hub above it
+here=$(pwd -P); FORM=""
+if [ -n "${HH_HUB:-}" ] || [ -d "$here/$HH_HUB_DIR" ]; then FORM=hub; ROOT=$(hh_hub_find) || hh_die 2 "no hub at ${HH_HUB:-$here}"
+elif ROOT=$(hh_project_root 2>/dev/null) && [ -d "$ROOT/$HH_STATE_DIR" ]; then FORM=project
+elif [ -d "$here/$HH_STATE_DIR" ]; then FORM=project; ROOT=$here
+elif ROOT=$(hh_hub_find); then FORM=hub
+else hh_die 2 "no hub and no project team here"; fi
+if [ "$FORM" = hub ]; then DIR="$ROOT/$HH_HUB_DIR"; else DIR="$ROOT/$HH_STATE_DIR"; fi
+[ -z "$(git -C "$ROOT" ls-files -- "${DIR##*/}" 2>/dev/null)" ] || hh_die 3 "files under ${DIR##*/}/ are tracked by git; untrack them before using hivehouse here"
+OUT="$DIR/watch.json"; LOCK="$DIR/watch.lock"
+
+if [ "$cmd" = line ]; then printf 'cd %q && %q --loop\n' "$ROOT" "$HH_BIN/hh-watch"; exit 0; fi
+
+if [ "$cmd" = list ]; then
+  if [ "$json" = 1 ]; then cat "$OUT" 2>/dev/null || echo '{"last_pass":null,"items":[]}'; exit 0; fi
+  last=$(hh_json_get "$OUT" .last_pass)
+  if [ "$FORM" = hub ]; then what="every project of the hub"; else what="this project"; fi
+  if ! hh_is_number "$last"; then echo "$HH_PREFIX watch: never ran; it would cover $what. $HH_PREFIX does not start it: hh-watch --line prints the command"; exit 0; fi
+  age=$((($(/bin/date +%s) - last) / 60))
+  if [ "$age" -gt $((EVERY * 2 / 60)) ]; then head="NOT RUNNING (last pass $age min ago)"; else head="last pass $age min ago"; fi
+  echo "$HH_PREFIX watch: $head; covers $what"
+  jq -r 'if (.items | length) == 0 then "nothing found in \(.sessions) sessions, \(.unknown) unknown"
+    else (.items[] | "\(.project) \(.agent): \(.what)\(if .minutes != null then ", \(.minutes) min" else "" end) (to check)"),
+      "\(.sessions) sessions looked at, \(.unknown) unknown" end' "$OUT"
+  exit 0
+fi
+
+# ---- a pass ----------------------------------------------------------------------------------------------------------------------------
+item() {  # item <project> <agent> <kind> <what was seen> [minutes] [resets at]; what is seen is this script's own words, never a session's
+  [ "$3" != unknown ] || UNKNOWN=$((UNKNOWN + 1))
+  ITEMS="$ITEMS$(jq -nc --arg p "$1" --arg a "$2" --arg k "$3" --arg w "$4" --arg m "${5:-}" --arg r "${6:-}" \
+    '{project:$p, agent:$a, kind:$k, what:$w} + (if $m != "" then {minutes:($m | tonumber)} else {} end) + (if $r != "" then {resets_at:($r | tonumber)} else {} end)')"$'\n'
+}
+mins() { echo $(((NOW - $1) / 60)); }
+iso_epoch() { jq -rn --arg t "$1" '$t | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // empty'; }
+live_sockets() {  # the addresses of the sessions running now
+  local f p s
+  for f in "$(hh_claude_dir)"/sessions/*.json; do
+    [ -f "$f" ] || continue
+    IFS=$'\x1f' read -r p s <<< "$(jq -r '[.pid, .messagingSocketPath] | map(. // "" | tostring) | join("\u001f")' "$f" 2>/dev/null)"
+    hh_is_number "$p" && [ -n "$s" ] && hh_alive "$p" && printf 'uds:%s\n' "$s"
+  done | jq -Rnc '[inputs]'
+}
+
+# look <project> <name> <agent|orchestrator|hub> <pid> <source> <source time>: one session whose process is proven. Sets BUSY when it is
+# working, and leaves an orchestrator's idle minutes in QUIET for the hub's open tasks.
+look() {
+  local p="$1" a="$2" role="$3" pid="$4" source="$5" at="$6" sid status kind tp facts q cleared go
+  QUIET=""
+  SESSIONS=$((SESSIONS + 1))
+  if hh_bg_job "$pid"; then item "$p" "$a" unknown "unknown: a background job"; return; fi
+  IFS=$'\x1f' read -r sid status kind _ _ <<< "$(hh_session_state "$pid")"
+  [ -n "$sid" ] || { item "$p" "$a" unknown "unknown: no session record"; return; }
+  [ "$kind" = interactive ] || { item "$p" "$a" unknown "unknown: a kind of session not understood"; return; }
+  case "$status" in idle) ;; busy|shell) BUSY=1 ;; *) item "$p" "$a" unknown "unknown: no status understood in its record"; return ;; esac
+  tp=$(hh_session_transcript "$sid") || { item "$p" "$a" unknown "unknown: no transcript"; return; }
+  facts=$(hh_transcript_facts "$tp" "$OSOCK" "$ONAME" "$SOCKETS") || facts=""
+  [ -n "$facts" ] && [ "$(printf '%s' "$facts" | jq -r .unreadable)" = false ] || { item "$p" "$a" unknown "unknown: a transcript that cannot be read"; return; }
+  f() { printf '%s' "$facts" | jq -r "$1 // empty"; }
+  q=$(f .last); [ -z "$q" ] || q=$(mins "${q%.*}")
+
+  if [ "$(f .api.error)" = rate_limit ]; then
+    local reset; reset=$(f .api.resets)
+    if [ -n "$reset" ]; then item "$p" "$a" limited "usage limit until $(date -r "$reset" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$reset" '+%Y-%m-%d %H:%M'); may run earlier if the login was changed" "$q" "$reset"
+    else item "$p" "$a" limited "usage limit with no reset time" "$q"; fi
+    return
+  fi
+  if [ "$status" != idle ]; then
+    [ -z "$q" ] || [ "$q" -lt "$BUSY_MIN" ] || item "$p" "$a" busy_quiet "busy and nothing written" "$q"
+    return
+  fi
+  QUIET=$q
+  if [ -n "$(f .api.error)" ]; then
+    [ "${q:-0}" -lt "$IDLE_MIN" ] || item "$p" "$a" idle "its last turn ended on an API error" "$q"
+    QUIET=""; return
+  fi
+  # a rotated agent waits for a GO; a cleared orchestrator or hub waits for nobody, so the same silence is only "nothing started"
+  cleared=""
+  case "$role" in
+    agent|orchestrator) [ "$source" != clear ] || cleared=$(iso_epoch "$at") ;;
+    hub) cleared=$(f .cleared); cleared=${cleared%.*} ;;
+  esac
+  if [ "$role" = agent ] && [ -n "$cleared" ]; then
+    go=$(f .go); go=${go%.*}
+    if [ -z "$go" ]; then
+      [ "$(mins "$cleared")" -ge "$GO_MIN" ] || return 0
+      if [ -z "$OSOCK" ] || [ "$(f .stranger)" = true ]; then item "$p" "$a" unknown "unknown: sender unknown, so whether it has its GO cannot be told" "$(mins "$cleared")"
+      else item "$p" "$a" no_go "rotated and nothing from its orchestrator since" "$(mins "$cleared")"; fi
+      return
+    fi
+    if [ "$(f .answered)" != true ]; then
+      [ "$(mins "$go")" -lt "$GO_MIN" ] || item "$p" "$a" no_go "has its GO and has done nothing since" "$(mins "$go")"
+      return
+    fi
+  elif [ -n "$cleared" ] && [ "$(f .assistant)" != true ]; then
+    [ "$(mins "$cleared")" -lt "$GO_MIN" ] || item "$p" "$a" idle "cleared, nothing started since" "$(mins "$cleared")"
+    QUIET=""; return
+  fi
+  [ -n "$q" ] || return 0
+  if [ "$role" = agent ] && [ "$q" -ge "$IDLE_MIN" ] && [ -n "$(f .go)" ] && [ "$(f .worked)" = true ] && [ "$(f .reported)" != true ]; then
+    item "$p" "$a" idle "worked, then went quiet without reporting" "$q"
+  fi
+  if [ "$role" = orchestrator ] && [ "$q" -ge "$RELAY_MIN" ] && [ "$(f .verdict)" = true ]; then
+    item "$p" "$a" unrelayed "received a verdict and has sent nothing since" "$q"; QUIET=""
+  fi
+}
+
+# team <project> <team root>...: the orchestrator first, since the others are judged by its address
+team() {
+  local p="$1" r e name pid oe="" oroot="" busy_before; shift
+  OSOCK=""; ONAME=""; BUSY=0; OQUIET=""; OAGENT=""
+  for r in "$@"; do oe=$(hh_self_entry "$r"); [ -z "$oe" ] || { oroot=$r; break; }; done
+  if [ -n "$oe" ]; then
+    OAGENT=$(printf '%s' "$oe" | jq -r '.name // empty')
+    pid=$(printf '%s' "$oe" | jq -r '.claude_pid // empty')
+    IFS=$'\x1f' read -r _ _ _ OSOCK ONAME <<< "$(hh_session_state "$pid")"
+  fi
+  for r in "$@"; do
+    while IFS=$'\x1f' read -r name pid <&4; do
+      hh_is_agent_name "$name" || continue
+      local role=agent; { [ "$r" = "$oroot" ] && [ "$name" = "$OAGENT" ]; } && role=orchestrator
+      if ! hh_team_agent_is "$r" "$name"; then SESSIONS=$((SESSIONS + 1)); item "$p" "$name" unknown "unknown: its process or pane is not the one recorded"; continue; fi
+      look "$p" "$name" "$role" "$pid" "$(hh_json_get "$r/$HH_STATE_DIR/team/$name/session.json" .source)" "$(hh_json_get "$r/$HH_STATE_DIR/team/$name/session.json" .at)"
+      [ "$role" != orchestrator ] || OQUIET=$QUIET
+    done 4< <(jq -r '.agents[]? | [.name, (.claude_pid // .pane_pid // "")] | join("\u001f")' "$r/$HH_STATE_DIR/team.json" 2>/dev/null)
+  done
+}
+
+open_task() {  # open_task <project>: 0 when the hub holds one that is neither over nor waiting on the owner
+  jq -es --arg p "$1" --arg no "$HH_HUB_CLOSED $HH_HUB_NEEDS_OWNER" '($no | split(" ")) as $no
+    | [group_by(.id)[] | select(.[0].project == $p) | [.[] | select(.event != "note")] | last | .event // empty | select(. as $e | $no | index($e) | not)] | length > 0' \
+    "$DIR/tasks.jsonl" >/dev/null 2>&1
+}
+
+pass() {
+  local n home roots r hf pid
+  NOW=$(/bin/date +%s); ITEMS=""; SESSIONS=0; UNKNOWN=0; SOCKETS=$(live_sockets)
+  if [ "$FORM" = project ]; then
+    roots=(); while IFS= read -r r; do roots+=("$r"); done < <(hh_team_roots "$ROOT")
+    team "$(basename "$ROOT")" "${roots[@]}"
+  else
+    while IFS=$'\x1f' read -r n home <&3; do
+      hh_is_agent_name "$n" || continue
+      case "$home" in /*) ;; *) home="$ROOT/$home" ;; esac
+      roots=(); while IFS= read -r r; do roots+=("$r"); done < <(hh_team_roots "$home")
+      if [ "${#roots[@]}" -eq 0 ]; then item "$n" - unknown "unknown: its folder cannot be read"; continue; fi
+      team "$n" "${roots[@]}"
+      # the orchestrator of an open task, idle, with nobody of the team working
+      if [ -n "$OQUIET" ] && [ "$OQUIET" -ge "$IDLE_MIN" ] && [ "$BUSY" = 0 ] && open_task "$n"; then
+        item "$n" "$OAGENT" idle "an open task and nobody of the team working" "$OQUIET"
+      fi
+    done 3< <(jq -r '.projects[]? | [.name, .home] | join("\u001f")' "$DIR/projects.json" 2>/dev/null)
+    hf="$DIR/hub.json"; pid=$(hh_json_get "$hf" .claude_pid)
+    if [ -n "$pid" ]; then
+      OSOCK=""; ONAME=""; BUSY=0
+      if hh_claude_is "$pid" "$(hh_json_get "$hf" .claude_started)"; then look hub hub hub "$pid" "" ""
+      else SESSIONS=$((SESSIONS + 1)); item hub hub unknown "unknown: its process is not the one recorded"; fi
+    fi
+  fi
+  printf '%s' "$ITEMS" | jq -sc --argjson t "$NOW" --arg f "$FORM" --argjson s "$SESSIONS" --argjson u "$UNKNOWN" \
+    '{last_pass:$t, form:$f, sessions:$s, unknown:$u, items:.}' > "$OUT.tmp$$" && mv "$OUT.tmp$$" "$OUT" || { rm -f "$OUT.tmp$$"; return 1; }
+}
+
+hh_lock_try "$LOCK" "$(hh_holder_json $$)" || hh_die 4 "a watcher already runs here (process $(hh_json_get "$LOCK/holder.json" .pid))"
+nap=""
+trap 'hh_lock_release "$LOCK" $$' EXIT
+trap '[ -z "$nap" ] || kill "$nap" 2>/dev/null; exit 0' TERM INT HUP
+if [ "$cmd" = once ]; then pass; exit; fi
+while :; do
+  ( pass ) || echo "$HH_PREFIX: a pass failed; the next is in $((EVERY / 60)) minutes" >&2
+  sleep "$EVERY" & nap=$!; wait "$nap"
+done

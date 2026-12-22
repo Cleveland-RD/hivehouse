@@ -30,8 +30,8 @@ PLUGIN=$(hh_plugin_name) || exit $?   # the typed commands below begin /$PLUGIN:
 # The ledger's vocabulary, declared once. A note never moves a task's state; done and cancelled close it; a plan to
 # approve, a question and a blocker wait on the owner.
 HUB_EVENTS="asked handed plan question answered blocked overnight cleanup decided done cancelled note"
-HUB_CLOSED="done cancelled"
-HUB_NEEDS_OWNER="plan question blocked"
+HUB_CLOSED=$HH_HUB_CLOSED
+HUB_NEEDS_OWNER=$HH_HUB_NEEDS_OWNER
 HUB_CLOSED_JSON=$(printf '%s' "$HUB_CLOSED" | jq -Rc 'split(" ")')
 HUB_NEEDS_OWNER_JSON=$(printf '%s' "$HUB_NEEDS_OWNER" | jq -Rc 'split(" ")')
 # The words of the hub's exchange with an orchestrator, held to both skills by tests/test_hub.sh: what an orchestrator's

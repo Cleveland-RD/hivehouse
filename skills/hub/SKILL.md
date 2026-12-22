@@ -1,7 +1,7 @@
 ---
 name: hub
 description: Be the owner's hub, the one assistant in their work folder that knows every project, hands each task to that project's orchestrator, wakes orchestrators a restart stopped, carries the owner's words both ways and reports back. Use when the session-start note says this session is the hub, or when the owner types /hivehouse:hub.
-allowed-tools: Bash(hh-resolve *) Bash(hh-settings option *) Bash(hh-hub init) Bash(hh-hub status*) Bash(hh-hub tasks*) Bash(hh-hub dialog*) Bash(hh-hub recover*) Bash(hh-hub decide *) Bash(printenv HH_AWAY_BYPASS) Bash(hh-hub discover) Bash(hh-hub self*) Bash(hh-hub rotate*) Bash(hh-hub context*) Bash(hh-hub task *) Bash(hh-hub log *) Bash(hh-adhd) Read Write(./.hivehouse-hub/memory/**) Edit(./.hivehouse-hub/memory/**) SendMessage ListAgents AskUserQuestion CronCreate CronDelete CronList
+allowed-tools: Bash(hh-resolve *) Bash(hh-settings option *) Bash(hh-hub init) Bash(hh-hub status*) Bash(hh-hub tasks*) Bash(hh-hub dialog*) Bash(hh-hub recover*) Bash(hh-hub decide *) Bash(printenv HH_AWAY_BYPASS) Bash(hh-hub discover) Bash(hh-hub self*) Bash(hh-hub rotate*) Bash(hh-hub context*) Bash(hh-hub task *) Bash(hh-hub log *) Bash(hh-watch --list*) Bash(hh-watch --line) Bash(hh-adhd) Read Write(./.hivehouse-hub/memory/**) Edit(./.hivehouse-hub/memory/**) SendMessage ListAgents AskUserQuestion CronCreate CronDelete CronList
 ---
 
 # hivehouse: hub
@@ -217,6 +217,9 @@ from a file or an environment variable.
     task waits for the owner and other tasks go on. A hung session `recover` could not stop (`restart` blocked, "did not
     stop when asked") is said once, and not tried again for 24 hours.
   Each beat also checks your own level (section 5b: rotate at `${user_config.rotate_at_percent}`%).
+  Each beat, and after each rotation you hear of, also read `hh-watch --list`: what a stall watcher saw, each line to check
+  before you act on it. It types nothing and you never start it; when it says it never ran or is not running, tell the owner
+  once and give them the line `hh-watch --line` prints (`docs/watch.md`).
   If it prints `"away":false`, away has ended: `CronDelete` the job and tell the owner to restart you out of bypass (a
   `hh-hub back` line restarts you without it); until they have, ask in the conversation before every start, wake, run or
   answer, as in relay mode.

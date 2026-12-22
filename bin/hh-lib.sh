@@ -17,6 +17,9 @@ HH_DELEGATE_VERSIONS=' 1 2 3 4 5 6 7 '    # the versions hh_delegate_read accept
 HH_PUSH_NEVER=' main master qa qa-postgres tenancy-lightsail prod production staging '   # branches hh-push never pushes while the owner is away, whatever push= says (compared in lower case)
 HH_DELEGATE_TOOLS=' Workflow WebFetch DesignSync ArtifactCheck PushNotification Chrome '   # the only extra tools an away session may be given (tools=); Chrome names no tool, it is the owner's switch for browser access
 HH_DELEGATE_WRITE=7                   # the version hh-hub away writes
+HH_HUB_CLOSED='done cancelled'             # the hub's task events that end a task
+HH_HUB_NEEDS_OWNER='plan question blocked'  # ...and those after which it waits on the owner
+HH_VERDICT_WORDS='DONE|PASS|FAIL|BLOCKED|READY|LOCKED'   # a report: one of these as a whole word in a message's first line
 HH_PEER_LOG='peers.jsonl'             # the hub's audit log of messages sent to a listed peer, in its $HH_HUB_DIR
 HH_CUSTOM_DIR='custom'                    # the user's overrides of the plugin's roles, rules and brief template: under a project's state folder and under the per-user home
 HH_WINDOW_DEFAULT=1000000                      # the one context window assumed when none was measured or given: Claude Code's own default, and plugin.json's three window_* defaults
@@ -916,6 +919,55 @@ hh_is_session_name() {  # hh_is_session_name <name>: 0 when it is one
 hh_session_record() {  # hh_session_record <pid> <jq path>
   case "$1" in ''|*[!0-9]*) return 0 ;; esac
   "${HH_JQ:-jq}" -j --arg p "$1" "select((.pid | tostring) == \$p) | $2 // empty" "$(hh_claude_dir)/sessions/$1.json" 2>/dev/null
+}
+# The record's fields hh-watch judges a session by, and the address its messages come from. Claude Code's own, undocumented (read from
+# 2.1.354 and 2.1.355): status is idle, busy or shell; messagingSocketPath is what a received message names as its sender, and belongs
+# to the process, so it survives a /clear and not a restart.
+hh_session_state() {  # hh_session_state <pid>: "<session id><US><status><US><kind><US><socket><US><name>", or nothing without a record
+  hh_session_record "$1" '([.sessionId, .status, .kind, .messagingSocketPath, .name] | map(. // "" | tostring) | join("\u001f"))'
+}
+# What a transcript says of what a session owes (Claude Code's own shapes, read from 2.1.354 and 2.1.355): a received message is a user
+# entry with origin.kind "peer", or, taken in mid-turn, a queued_command attachment with that origin; origin.from is "uds:<sender's
+# socket>" and origin.body the sender's own text; a sent one is a SendMessage tool call whose "to" is a name, "uds:<socket>" or
+# "name [ref]", succeeded per toolUseResult.success. Entries of its own work are user, assistant and queued messages; the rest is
+# bookkeeping. Prints one JSON object of facts, times as epoch seconds; fails when the file cannot be read.
+#   hh_transcript_facts <file> <orchestrator's socket, or empty> <orchestrator's name, or empty> <JSON list of live sockets>
+hh_transcript_facts() {
+  "${HH_JQ:-jq}" -Rnc --arg sock "${2:+uds:$2}" --arg name "$3" --argjson live "${4:-[]}" --arg words "(^|[^A-Za-z])($HH_VERDICT_WORDS)([^A-Za-z]|\$)" '
+    def epoch: if type == "string" then (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // null) else null end;
+    def verdict: (. // "") | tostring | split("\n")[0] // "" | test($words);
+    def to_orch: . as $t | ($sock != "" and $t == $sock) or ($name != "" and ($t == $name or ($t | startswith($name + " ["))));
+    reduce (inputs as $line | ($line | select(length > 0)) | {raw: ., e: (try fromjson catch null)}) as $x
+      ({lines: 0, parsed: 0, last: null, api: null, assistant: false, cleared: null, go: null, answered: false, worked: false,
+        reported: false, verdict: false, stranger: false, sends: {}};
+      .lines += 1
+      | ($x.e) as $e
+      | if ($e | type) != "object" then . else .parsed += 1
+        | ($e.type == "attachment" and $e.attachment.type == "queued_command") as $queued
+        | (if $queued then $e.attachment.origin else $e.origin end) as $o
+        | ($e.timestamp | epoch) as $t
+        | if ($e.type == "user" or $e.type == "assistant" or $queued) then .last = ($t // .last)
+            | .api = (if $e.isApiErrorMessage == true then {error: ($e.error // "unknown"), resets: ($e.quotaLimits.resetsAt // null)} else null end)
+          else . end
+        | if ($o.kind? == "peer") and ($e.type == "user" or $queued) then
+            (if ($o.body | verdict) then .verdict = true else . end)
+            | if $sock != "" and $o.from == $sock then .go = $t | .answered = false | .worked = false | .reported = false
+              elif ([$o.from] | inside($live)) then . else .stranger = true end
+          elif $e.type == "assistant" and $e.isApiErrorMessage != true then
+            .assistant = true | (if .go != null then .answered = true else . end)
+            | reduce ($e.message.content | arrays | .[] | select(.type? == "tool_use")) as $c (.;
+                if $c.name == "SendMessage" then .sends[$c.id] = {to: ($c.input.to // ""), verdict: ($c.input.message | if type == "string" then verdict else false end)}
+                else .worked = true end)
+          elif $e.type == "user" then
+            (if ($e.message.content | type) == "string" and ($e.message.content | contains("<command-name>/clear</command-name>")) then .cleared = (.cleared // $t) else . end)
+            | reduce ($e.message.content | arrays | .[] | select(.type? == "tool_result")) as $r (.;
+                .sends[$r.tool_use_id // ""] as $s
+                | if $s != null and $e.toolUseResult.success? == true then
+                    .verdict = false | (if ($s.verdict and ($s.to | to_orch)) then .reported = true else . end)
+                  else . end)
+          else . end
+        end)
+    | del(.sends) | .unreadable = (.lines > 0 and .parsed == 0)' "$1" 2>/dev/null
 }
 # A live Claude process already holding a conversation, from Claude Code's own session records: prints its pid, or fails when none
 # is. Records of dead processes, of processes that are not Claude, and files that are not JSON are no answer.
