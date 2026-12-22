@@ -649,17 +649,17 @@ allowed "cheap: ssh-keygen -f into the project makes a key there" "ssh-keygen -t
 
 echo "-- the marked hub's own commands, ssh-keygen -R, and a decision text that names tmux"
 ROLE=hub
-for c in "hh-hub rotate" "hh-hub rotate --still 15 --max 900 --settle 8" "hh-hub rotate --max 900" "hh-hub self" "hh-hub self --name hub1" "hh-hub self --window 1000000" "hh-hub self --name hub1 --window 200000" "hh-hub context" "hh-hub context --window 200000" "hh-hub window proj orchestrator 1000000"; do
+for c in "hh-hub rotate" "hh-hub rotate --still 15 --max 900 --settle 8" "hh-hub rotate --max 900" "hh-hub self" "hh-hub self --name hub1" "hh-hub self --window 1000000" "hh-hub self --name hub1 --window 200000" "hh-hub context" "hh-hub context --window 200000" "hh-hub window proj orchestrator 1000000" "hh-hub close proj"; do
   allowed "the marked hub runs: $c" "$c"
 done
 echo "-- the hub's own commands are the hub's alone (final review): an agent can type into the hub's prompt with rotate, re-record it with self, and start a hub with start"
 ROLE=proj
 for c in "hh-hub rotate" "hh-hub rotate --still 15 --max 900 --settle 8" "hh-hub self" "hh-hub self --name hub1" "hh-hub self --window 1000000" "hh-hub context" "hh-hub context --window 200000" "hh-hub window proj orchestrator 1000000" "hh-hub window proj implementer 500000" \
-         "env hh-hub rotate" "timeout 5 hh-hub rotate" "cd $proj && hh-hub rotate" "hh-slot run x -- hh-hub self" "hh-hub type proj" "hh-hub type other impl" "env hh-hub type proj" "hh-slot run x -- hh-hub type proj"; do
+         "env hh-hub rotate" "timeout 5 hh-hub rotate" "cd $proj && hh-hub rotate" "hh-slot run x -- hh-hub self" "hh-hub type proj" "hh-hub type other impl" "env hh-hub type proj" "hh-slot run x -- hh-hub type proj" "hh-hub close proj" "env hh-hub close proj"; do
   denied "a project's session may not run: $c" "$c"
   assert_contains "...and the refusal says it is the hub's own" "$ERR" "hub's own session"
 done
-for c in "hh-hub rotate" "hh-hub self --name hub1" "hh-hub context --window 200000" "hh-hub window proj orchestrator 1000000" "hh-hub type proj" "hh-hub type proj impl"; do ROLE=hub; allowed "the hub still runs: $c" "$c"; ROLE=other; denied "another project's session may not run: $c" "$c"; done
+for c in "hh-hub rotate" "hh-hub self --name hub1" "hh-hub context --window 200000" "hh-hub window proj orchestrator 1000000" "hh-hub type proj" "hh-hub type proj impl" "hh-hub close proj"; do ROLE=hub; allowed "the hub still runs: $c" "$c"; ROLE=other; denied "another project's session may not run: $c" "$c"; done
 for r in proj hub other; do
   ROLE=$r
   denied "hh-hub start with no arguments is refused ($r)" "hh-hub start"
