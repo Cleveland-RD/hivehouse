@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# hh-watch reads what sessions recorded, writes watch.json in the hub's folder and lists what to check. It types nothing, stops
+# nothing and edits nothing else. The session records and transcripts here are hand-made; the sessions are stand-ins in tmux.
+. "$(dirname "$0")/lib.sh"
+. "$HH_REPO_ROOT/bin/hh-lib.sh"
+t_setup
+CFG=$CLAUDE_CONFIG_DIR; TR="$CFG/projects/p"; mkdir -p "$CFG/sessions" "$TR" "$T_TMP/cl"
+env -u HIVEHOUSE_HOME tmux -S "$HH_TMUX_SOCKET" new-session -d -s keep 'sleep 600'
+H="$T_TMP/work"; mkdir -p "$H"; H=$(cd "$H" && pwd -P); HD="$H/$T_HUB"
+hub() { (cd "$H" && hh-hub "$@"); }
+hub init >/dev/null
+r=$(t_repo work/proj); r=$(cd "$r" && pwd -P); ST="$r/$T_STATE"; mkdir -p "$ST/team"
+echo '{"projects":[{"name":"proj","home":"proj","folders":["proj"]}]}' > "$HD/projects.json"
+: > "$HD/tasks.jsonl"
+printf 'sleep 600\n' > "$T_TMP/cl/claude"   # a stand-in that is Claude by its argv
+echo '{"agents":[]}' > "$ST/team.json"
+
+NOW=$(date +%s)
+iso() { date -u -r "$1" '+%Y-%m-%dT%H:%M:%S.000Z' 2>/dev/null || date -u -d "@$1" '+%Y-%m-%dT%H:%M:%S.000Z'; }
+ago() { iso $((NOW - $1 * 60)); }   # ago <minutes>
+pid_of() { jq -r --arg a "$1" '.agents[] | select(.name == $a) | .pane_pid' "$ST/team.json"; }
+sock_of() { echo "/tmp/cc-socks/$(pid_of "$1").sock"; }
+rec() {  # rec <agent> <status> [jq filter over the record]
+  local p; p=$(pid_of "$1")
+  jq -nc --argjson p "$p" --arg s "s-$1" --arg st "$2" --arg m "$(sock_of "$1")" --arg n "proj-$1" --argjson u "$((NOW * 1000))" \
+    "{pid:\$p, sessionId:\$s, name:\$n, kind:\"interactive\", status:\$st, statusUpdatedAt:\$u, messagingSocketPath:\$m} | ${3:-.}" > "$CFG/sessions/$p.json"
+}
+member() {  # member <agent> [orchestrator]: a stand-in in its own tmux session, recorded as the team would
+  local p pane ident
+  hh_tmux new-session -d -s "s-$1" "bash '$T_TMP/cl/claude'"
+  pane=$(hh_tmux list-panes -t "=s-$1" -F '#{pane_id}'); ident=$(hh_pane_identity "$HH_TMUX_SOCKET" "$pane")
+  jq --arg n "$1" --arg k "$HH_TMUX_SOCKET" --arg p "$pane" --arg pp "${ident%%$'\t'*}" --arg ps "${ident#*$'\t'}" --arg o "${2:-}" \
+    '.agents += [{name:$n, socket:$k, pane:$p, pane_pid:$pp, pane_started:$ps} + (if $o != "" then {claude_pid:$pp, claude_started:$ps} else {} end)]' \
+    "$ST/team.json" > "$ST/team.json.n" && mv "$ST/team.json.n" "$ST/team.json"
+  mkdir -p "$ST/team/$1"; session "$1" startup 90
+}
+session() {  # session <agent> <source> <minutes ago>: what the SessionStart hook records
+  jq -nc --arg s "s-$1" --arg t "$TR/s-$1.jsonl" --arg src "$2" --arg at "$(ago "$3")" '{session_id:$s, transcript_path:$t, source:$src, at:$at}' > "$ST/team/$1/session.json"
+}
+# transcript entries, in Claude Code's shapes
+add() { local a=$1; shift; jq -nc "$@" >> "$TR/s-$a.jsonl"; }
+got() {  # got <agent> <minutes ago> <msg id> <from agent> <text> [attachment]
+  if [ "${6:-}" = attachment ]; then
+    add "$1" --arg t "$(ago "$2")" --arg i "$3" --arg f "uds:$(sock_of "$4")" --arg n "proj-$4" --arg x "$5" \
+      '{type:"attachment", timestamp:$t, attachment:{type:"queued_command", prompt:$x, origin:{kind:"peer", msg_id:$i, from:$f, name:$n}}}'
+  else
+    add "$1" --arg t "$(ago "$2")" --arg i "$3" --arg f "uds:$(sock_of "$4")" --arg n "proj-$4" --arg x "$5" \
+      '{type:"user", timestamp:$t, isMeta:true, origin:{kind:"peer", msg_id:$i, from:$f, name:$n}, message:{role:"user", content:$x}}'
+  fi
+}
+sent() {  # sent <agent> <minutes ago> <msg id> <to agent> <text>
+  add "$1" --arg t "$(ago "$2")" --arg i "$3" --arg to "proj-$4" --arg x "$5" \
+    '{type:"assistant", timestamp:$t, message:{role:"assistant", stop_reason:"tool_use", content:[{type:"tool_use", id:("u" + $i), name:"SendMessage", input:{to:$to, message:$x}}]}}'
+  add "$1" --arg t "$(ago "$2")" --arg i "$3" \
+    '{type:"user", timestamp:$t, message:{role:"user", content:[{type:"tool_result", tool_use_id:("u" + $i), content:"sent"}]}, toolUseResult:{success:true, msg_id:$i}}'
+}
+ended() { add "$1" --arg t "$(ago "$2")" '{type:"assistant", timestamp:$t, message:{role:"assistant", stop_reason:"end_turn", content:[{type:"text", text:"ok"}]}}'; }
+apierr() {  # apierr <agent> <minutes ago> <error> [resetsAt]
+  add "$1" --arg t "$(ago "$2")" --arg e "$3" --arg r "${4:-}" '{type:"assistant", timestamp:$t, isApiErrorMessage:true, error:$e,
+    message:{role:"assistant", model:"<synthetic>", content:[{type:"text", text:"API Error"}]}} + (if $r != "" then {quotaLimits:{status:"rejected", resetsAt:($r | tonumber)}} else {} end)'
+}
+bookkeeping() {  # entries that follow the work and say nothing of it
+  add "$1" --arg t "$(ago 0)" '{type:"system", subtype:"turn_duration", timestamp:$t}'
+  add "$1" '{type:"cost-state"}'
+}
+clear_all() { local a; for a in $(jq -r '.agents[].name' "$ST/team.json"); do : > "$TR/s-$a.jsonl"; rec "$a" idle; session "$a" startup 90; done; : > "$HD/tasks.jsonl"; }
+
+watch() { (cd "$H" && hh-watch "$@"); }
+pass() { out=$(watch --once 2>&1); assert_status "a pass runs" $? 0; }
+items() { jq -r --arg a "$1" '.items[]? | select(.agent == $a) | .kind' "$HD/watch.json" 2>/dev/null | sort | tr '\n' ' '; }
+listed() { assert_eq "$1" "$(items "$2")" "$3"; }   # listed <what> <agent> <kinds, each followed by a space>
+
+for a in quiet replied; do member "$a"; done
+member orchestrator orchestrator
+for a in orchestrator quiet replied; do : > "$TR/s-$a.jsonl"; rec "$a" idle; done
+
+echo "-- the head of the list"
+assert_contains "with no state it never reads as all well" "$(watch --list 2>&1)" "never ran"
+pass
+assert_contains "after a pass" "$(watch --list 2>&1)" "last pass 0 min ago"
+assert_contains "...nothing found is said with what was looked at" "$(watch --list 2>&1)" "nothing found in 3 sessions, 0 unknown"
+jq '.last_pass -= 3600' "$HD/watch.json" > "$T_TMP/w" && cp "$T_TMP/w" "$HD/watch.json"
+assert_contains "an old pass is a watcher that is not running" "$(watch --list 2>&1)" "NOT RUNNING"
+
+echo "-- idle"
+clear_all
+got quiet 30 m1 orchestrator "do the thing SECRETWORD"; ended quiet 25
+got replied 30 m2 orchestrator "do the thing"; sent replied 25 r2 orchestrator "here is my answer"; ended replied 25
+sent orchestrator 30 m1 quiet "do the thing SECRETWORD"; sent orchestrator 30 m2 replied "do the thing"
+got orchestrator 25 r2 replied "here is my answer"; sent orchestrator 24 r3 replied "thanks"
+got replied 24 r3 orchestrator "thanks"; sent replied 23 r4 orchestrator "welcome"; ended replied 23
+pass
+listed "an agent that ended its turn and never reported" quiet "idle "
+listed "...and one that answered is not listed" replied ""
+assert_contains "the list names the agent" "$(watch --list 2>&1)" "quiet"
+case "$(watch --list 2>&1)$(cat "$HD/watch.json")" in *SECRETWORD*) bad "message text is quoted" ;; *) ok "...and quotes no message text" ;; esac
+clear_all
+got quiet 8 m1 orchestrator "do the thing"; ended quiet 5; sent orchestrator 8 m1 quiet "do the thing"
+pass; listed "quiet for five minutes is not idle, whatever statusUpdatedAt says" quiet ""
+clear_all
+got quiet 30 m1 orchestrator "do the thing"; ended quiet 25; bookkeeping quiet; sent orchestrator 30 m1 quiet "do the thing"
+pass; listed "bookkeeping entries do not count as work" quiet "idle "
+clear_all
+got quiet 30 m1 orchestrator "do the thing" attachment; ended quiet 25; sent orchestrator 30 m1 quiet "do the thing"
+pass; listed "a message that arrived mid-turn counts" quiet "idle "
+clear_all
+ended quiet 40; apierr quiet 25 server_error
+pass; listed "a turn that ended on an API error" quiet "idle "
+
+echo "-- quiet while busy, limited, unknown"
+clear_all; ended quiet 45; rec quiet busy
+pass; listed "busy and nothing written for 45 minutes" quiet "busy_quiet "
+clear_all; ended quiet 45; rec quiet shell
+pass; listed "a background job that has run that long is listed as quiet, never as idle" quiet "busy_quiet "
+clear_all; ended quiet 2; rec quiet busy
+pass; listed "busy and writing is not listed" quiet ""
+clear_all; reset=$((NOW + 1800)); apierr quiet 25 rate_limit "$reset"; bookkeeping quiet
+pass; listed "a usage limit" quiet "limited "
+assert_eq "...with its reset time" "$(jq -r '.items[] | select(.kind == "limited") | .resets_at' "$HD/watch.json")" "$reset"
+assert_contains "...and that it may run earlier" "$(watch --list 2>&1)" "may run earlier"
+clear_all; rm -f "$CFG/sessions/$(pid_of quiet).json"
+pass; listed "a session with no record is unknown, never dropped" quiet "unknown "
+assert_contains "...and counted" "$(watch --list 2>&1)" "1 unknown"
+clear_all; rec quiet idle '.kind = "background-thing"'
+pass; listed "a kind that is not understood is unknown" quiet "unknown "
+clear_all; rec quiet idle 'del(.status)'
+pass; listed "a missing field is unknown" quiet "unknown "
+
+clear_all; rm -f "$TR/s-quiet.jsonl"
+pass; listed "a session with no transcript is unknown" quiet "unknown "
+
+echo "-- a verdict that was not passed on"
+for line in "DONE abc123" "REVIEW: PASS" "TESTS LOCKED abc123" "BLOCKED: needs a word" "TESTS READY abc123"; do
+  clear_all; sent quiet 20 v1 orchestrator "$line"; got orchestrator 20 v1 quiet "$line"; ended orchestrator 15
+  pass; listed "received '$line' and sent nothing since" orchestrator "unrelayed "
+done
+clear_all; sent quiet 20 v1 orchestrator "DONE abc"; got orchestrator 20 v1 quiet "DONE abc" attachment; ended orchestrator 15
+pass; listed "...also when it arrived mid-turn" orchestrator "unrelayed "
+clear_all; sent quiet 20 v1 orchestrator "DONE abc"; got orchestrator 20 v1 quiet "DONE abc"; sent orchestrator 15 o1 replied "next"
+pass; listed "something was sent since: not listed" orchestrator ""
+clear_all; sent quiet 20 v1 orchestrator "DONEGAL is a county"; got orchestrator 20 v1 quiet "DONEGAL is a county"; ended orchestrator 15
+pass; listed "the word has to be whole" orchestrator ""
+clear_all; sent quiet 8 v1 orchestrator "DONE abc"; got orchestrator 8 v1 quiet "DONE abc"; ended orchestrator 5
+pass; listed "not before ten quiet minutes" orchestrator ""
+
+echo "-- rotated and no GO"
+clear_all; session quiet clear 15
+pass; listed "a rotated agent with no message from its orchestrator" quiet "no_go "
+clear_all; session quiet startup 15
+pass; listed "a session that was not rotated is not waited on" quiet ""
+clear_all; session quiet clear 15; got quiet 12 g1 orchestrator "wait for the other one"; ended quiet 11; sent orchestrator 12 g1 quiet "wait for the other one"
+pass; listed "a GO it ended a turn after, without a reply, is fine" quiet ""
+clear_all; session quiet clear 15; got quiet 12 g1 orchestrator "go"; sent orchestrator 12 g1 quiet "go"
+pass; listed "a GO with nothing of its own after it" quiet "no_go "
+
+clear_all; session quiet clear 15
+add quiet --arg t "$(ago 12)" '{type:"user", timestamp:$t, isMeta:true, origin:{kind:"peer", msg_id:"g9", from:"uds:/tmp/cc-socks/1.sock", name:"proj-orchestrator"}, message:{role:"user", content:"go"}}'
+ended quiet 11
+pass; listed "a message whose sender matches no live session is sender unknown, never no GO" quiet "unknown "
+assert_contains "...and says so" "$(watch --list 2>&1)" "sender unknown"
+
+echo "-- cleared and nothing started: nobody owes an orchestrator or the hub a GO"
+cleared() {  # cleared <agent> <minutes ago>: the entry a typed /clear leaves at the head of the new transcript
+  add "$1" --arg t "$(ago "$2")" '{type:"user", timestamp:$t, message:{role:"user", content:"<command-name>/clear</command-name>"}}'
+  add "$1" --arg t "$(ago "$2")" '{type:"attachment", timestamp:$t, attachment:{type:"hook_success"}}'
+}
+clear_all; session orchestrator clear 15; cleared orchestrator 15
+pass; listed "an orchestrator cleared, with the hook's line as context only" orchestrator "idle "
+assert_contains "...said as what was seen" "$(watch --list 2>&1)" "cleared, nothing started since"
+clear_all; session orchestrator clear 15; cleared orchestrator 15; ended orchestrator 14
+pass; listed "one that started work is not listed" orchestrator ""
+clear_all; session quiet clear 15; cleared quiet 15
+pass; listed "for an agent the same is no GO" quiet "no_go "
+member hub; : > "$TR/s-hub.jsonl"; rec hub idle '.name = "hub"'
+jq -nc --arg p "$(pid_of hub)" --arg s "$(hh_lstart "$(pid_of hub)")" '{name:"hub", claude_pid:$p, claude_started:$s, session_id:"s-hub"}' > "$HD/hub.json"
+jq 'del(.agents[] | select(.name == "hub"))' "$ST/team.json" > "$ST/team.json.n" && mv "$ST/team.json.n" "$ST/team.json"
+clear_all; cleared hub 15
+pass; listed "the hub, cleared with nothing started since" hub "idle "
+ended hub 14
+pass; listed "...and working again, not listed" hub ""
+rm -f "$HD/hub.json"
+
+echo "-- the orchestrator and the hub's tasks"
+task() { jq -nc --arg e "$1" '{id:"t1", project:"proj", event:$e, at:"2026-01-01T00:00:00Z"}' >> "$HD/tasks.jsonl"; }
+clear_all; ended orchestrator 25; task asked; task handed
+pass; listed "an open task, nobody working, the orchestrator idle" orchestrator "idle "
+clear_all; ended orchestrator 25; task asked; task question
+pass; listed "a task that waits on the owner is not the orchestrator's" orchestrator ""
+clear_all; ended orchestrator 25; task asked; task handed; rec quiet busy; ended quiet 1
+pass; listed "somebody of the team is working" orchestrator ""
+
+echo "-- it reads, and writes one file"
+clear_all; got quiet 30 m1 orchestrator "do"; ended quiet 25; sent orchestrator 30 m1 quiet "do"
+pass
+sums() { find "$H" "$CFG" -type f ! -name watch.json -print | sort | xargs shasum; }
+screens() { local a; for a in orchestrator quiet replied; do hh_tmux capture-pane -p -J -S - -t "=s-$a:"; done; }
+before=$(sums); was=$(screens)
+pass
+assert_eq "nothing but watch.json changes" "$(sums)" "$before"
+assert_eq "...and nothing is typed into any pane" "$(screens)" "$was"
+assert_contains "--list --json gives the same state" "$(watch --list --json | jq -r '.items[].kind')" "idle"
+hh_lock_try "$HD/watch.lock" "$(hh_holder_json $$)"
+out=$(watch --once 2>&1); rc=$?
+[ "$rc" -ne 0 ] && ok "a second watcher ends" || bad "a second watcher ran beside the first"
+assert_contains "...saying so" "$out" "already"
+hh_lock_release "$HD/watch.lock" $$
+
+echo "-- the line the owner runs, and the loop"
+rm -f "$HD/watch.json"
+assert_contains "--line prints the command to run" "$(watch --line)" "hh-watch --loop"
+[ ! -e "$HD/watch.json" ] && ok "...and starts nothing" || bad "--line ran a pass"
+(cd "$H" && exec hh-watch --loop >/dev/null 2>&1) & loop=$!; t_track "$loop"
+i=0; while [ ! -e "$HD/watch.json" ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
+[ -e "$HD/watch.json" ] && ok "--loop makes its first pass at once" || bad "no pass from --loop"
+out=$(watch --once 2>&1); [ $? -ne 0 ] && ok "a pass beside a running loop is refused" || bad "a second watcher ran beside the loop"
+assert_contains "...saying so" "$out" "already"
+kill "$loop" 2>/dev/null; wait "$loop" 2>/dev/null
+watch --once >/dev/null 2>&1; assert_status "once the loop has ended the next pass runs" $? 0
+
+echo "-- from inside a project: that project's teams, its own state"
+assert_contains "from the hub's folder the head says so" "$(watch --list 2>&1)" "every project of the hub"
+rm -f "$HD/watch.json"
+clear_all; got quiet 30 m1 orchestrator "do"; ended quiet 25; sent orchestrator 30 m1 quiet "do"; task asked; task handed
+proj() { (cd "$r" && hh-watch "$@"); }
+assert_contains "with no state there it never ran" "$(proj --list 2>&1)" "never ran"
+proj --once >/dev/null 2>&1; assert_status "a pass runs there" $? 0
+assert_contains "the state is in the project's folder" "$(jq -r '.items[] | .agent + " " + .kind' "$ST/watch.json" 2>/dev/null)" "quiet idle"
+[ ! -e "$HD/watch.json" ] && ok "...and the hub's folder is left alone" || bad "it wrote the hub's state too"
+assert_contains "the head says it covers this project" "$(proj --list 2>&1)" "this project"
+assert_eq "the hub's tasks are not judged there" "$(jq -r '[.items[] | select(.agent == "orchestrator")] | length' "$ST/watch.json")" "0"
+echo "-- a rotation says who is waited for"
+echo role > "$T_TMP/impl.md"; echo rules > "$T_TMP/RULES.md"
+(cd "$r" && hh-spawn --agent turned --role "$T_TMP/impl.md" --rules "$T_TMP/RULES.md" --model sonnet --effort medium --mode auto --still 2 --max-wait 8 >/dev/null 2>&1)
+out=$(cd "$r" && hh-rotate turned --still 2 --settle 1 --max 20 2>/dev/null); assert_status "the agent is rotated" $? 0
+assert_contains "...and hh-rotate says it waits for its GO" "$out" "waits for its GO"
+t_done
