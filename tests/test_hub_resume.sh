@@ -110,8 +110,11 @@ fresh 'del(.pane, .socket, .pane_pid, .pane_started)'; claude_in 1 s1 resume; ke
 claude_in 2 s2 none; LIVE=$CL
 fresh '.claude_pid = "'"$LIVE"'" | .claude_started = "'"$(hh_lstart "$LIVE")"'"'; claude_in 1 s1 resume; kept "while the recorded Claude lives"; gone "$CUR1"; gone "$LIVE"
 # a process that carries the pane's variables and is not inside the pane (a background job): run from this shell
+# It waits until it has no parent left, so that no Claude running this test is above it: the pane check alone has to refuse it.
+printf 'while [ "$(ps -o ppid= -p $$ | tr -d " ")" != 1 ]; do sleep 0.1; done\nexec bash "$T_TMP/cl/claude" s1 resume "$1" bare\n' > "$T_TMP/detached.sh"
 fresh; N=$((N + 1)); TAG="r$N"
-TMUX="$HH_TMUX_SOCKET,1,0" TMUX_PANE="$P1" bash "$T_TMP/cl/claude" s1 resume "$TAG" bare </dev/null >/dev/null 2>&1
+( TMUX="$HH_TMUX_SOCKET,1,0" TMUX_PANE="$P1" bash "$T_TMP/detached.sh" "$TAG" </dev/null >/dev/null 2>&1 & )
+waitfile "$T_TMP/$TAG.pid" || bad "the detached stand-in did not start"
 kept "a Claude that is not inside the pane it names"
 fresh; claude_in 1 s2 nest; TAG="$TAG.in"; kept "a Claude that another Claude in the pane started"; gone "$CUR1"
 # a Claude started with the away marker but not as this hub's (no HH_PROJECT): as hh-hub self refuses it
