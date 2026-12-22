@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# The orchestrator's last act when the owner says close: end its own session. Returns at once; a detached copy types /exit into its pane
+# once. Refused while an agent of the team runs, a hub task of the project is open, a rotation is pending or the handoff was not saved
+# in this session. The hub's form is hh-hub close <project>. Neither is pre-approved.
+# hh-self-close <orchestrator agent> [--still s] [--max s]
+# Exit: 0 started, 2 no such agent or project, 3 the state folder is tracked, 4 refused, 6 the pane is not the recorded one, 64 usage.
+# How it ended is in .hivehouse/close.log: "closed <name>" or "FAILED <name> <why>".
+set -u
+. "$(dirname "$0")/hh-lib.sh"
+. "$(dirname "$0")/hh-close.sh"
+HH_BIN=$(cd "$(dirname "$0")" && pwd -P)
+USAGE="usage: hh-self-close <orchestrator agent> [--still s] [--max s]"
+if [ "${1:-}" = --detached ]; then shift; hh_close_run "$@"; exit; fi
+name=""; still=15; max=900
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --still|--max) [ $# -ge 2 ] && hh_is_number "$2" || hh_die 64 "--still and --max are numbers"
+      if [ "$1" = --still ]; then still=$2; else max=$2; fi; shift 2 ;;
+    -*) hh_die 64 "$USAGE" ;;
+    *) [ -z "$name" ] || hh_die 64 "$USAGE"; name="$1"; shift ;;
+  esac
+done
+[ -n "$name" ] || hh_die 64 "$USAGE"
+hh_is_agent_name "$name" || hh_die 4 "bad agent name: $name"
+ROOT=$(hh_project_root) || exit $?
+export HH_PROJECT="$ROOT"
+entry_pid=$(hh_close_field "$ROOT" "$name" claude_pid)
+# only that orchestrator's own Claude closes it from here; anybody else asks the hub
+[ -z "$entry_pid" ] || [ "$(hh_claude_ancestor)" = "$entry_pid" ] \
+  || hh_die 4 "only the orchestrator's own Claude may run this; from the hub it is hh-hub close <project>. Nothing was typed"
+hh_close_start "$ROOT" "$name" "$still" "$max"

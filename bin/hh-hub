@@ -43,6 +43,7 @@ USAGE="usage: hh-hub init
        hh-hub start                                   (no arguments: the hub itself, in a tmux session named after it)
        hh-hub rotate [--still <s>] [--max <s>] [--settle <s>]   (the hub clears itself and picks up its handoff)
        hh-hub context [--window <tokens>]             (the hub's own context level)
+       hh-hub close <project> [--still <s>] [--max <s>]   (ends its orchestrator's session, when nothing is owed)
        hh-hub discover
        hh-hub add <project> --home <folder> [--repo <folder>]...
        hh-hub add <project> --repo <folder>...        (a project that exists: more folders)
@@ -1235,6 +1236,30 @@ type)
   fi
   hh_tmux_on "$tsocket" send-keys -t "$tpane" Enter
   echo "$tpane" ;;
+
+close)
+  # ends the project's orchestrator session: the same refusals and the same detached copy as hh-self-close
+  name="${1:-}"; [ -n "$name" ] || hh_die 64 "$USAGE"; shift
+  still=15; max=900
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] && hh_is_number "$2" || hh_die 64 "$USAGE"
+    case "$1" in --still) still=$2 ;; --max) max=$2 ;; *) hh_die 64 "$USAGE" ;; esac
+    shift 2
+  done
+  root=$(hub_root) || exit $?
+  hh_claude_ancestor >/dev/null || { ! away_now "$root" || hh_die 4 "hh-hub close: no Claude session is above this process (a detached call), so the caller cannot be proved to be the hub while the owner is away: nothing was typed"; }
+  only_the_marked_hub "$root" close
+  need_project "$root" "$name"
+  orch_state "$root" "$name" "$HOME_DIR"
+  case "$O_STATE" in
+    running) ;;
+    none) hh_die 2 "$name has no orchestrator: nothing to close" ;;
+    unregistered) hh_die 4 "$name's orchestrator is running as $O_NAME but is not recorded by hivehouse, so its pane cannot be proved: nothing was typed" ;;
+    unknown) hh_die 4 "cannot tell whether $name's orchestrator is running: nothing was typed" ;;
+    *) hh_die 2 "$name's orchestrator is not running: nothing was typed" ;;
+  esac
+  . "$HH_BIN/hh-close.sh"
+  hh_close_start "$O_ROOT" "$O_AGENT" "$still" "$max" "$root" "$name" ;;
 
 window)
   # the hub's way to fix a window that reads wrong (hh-context says "assumed", or the level is far off): the one team.json writer, under its lock

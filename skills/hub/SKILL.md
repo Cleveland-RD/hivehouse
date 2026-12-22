@@ -259,6 +259,8 @@ The Stop hook checks your level too, at the end of every turn: at or above `${us
 
 To type a line into an orchestrator or one of its agents (a goal, a slash command such as `/doctor prompt-audit`, or a plain message), pass it on stdin: `hh-hub type <project> [<agent>] <<'EOF'` then one line, for example `/goal <what it is to reach>`, then `EOF`. With no agent it is the project's orchestrator. It types only into the recorded pane, and only when that pane is idle (no working line, an empty prompt, no dialog); otherwise it types nothing and says why (busy, a question on the screen, a pane that is no longer the recorded one, text that did not arrive in the prompt): try again on your next beat, and tell the owner if a question is waiting. One line, at most 1000 bytes. Only you run it; no team session can.
 
+When the owner says to close a project's orchestrator, run `hh-hub close <project>`. It refuses, saying why, while anything is still owed; how it ended is in the project's `.hivehouse/close.log`. If auto mode refuses the command, tell the owner: do not work round it.
+
 Check your own level after each task you hand on and on every beat while the owner is away: `hh-hub context` prints a percent;
 "(window assumed N)" is the window `hh-hub self --window` recorded, not one Claude Code measured, and "window unknown" means the tokens
 used are over that window: tell the owner once, and rotate at once, since a level you cannot read is not a level below the limit. When an orchestrator's or agent's level reads wrong for a window that is not its real size, set it: `hh-hub window <project> <agent>[@<team root>] <tokens>` (the real size of that session's window; the hub only). A second
