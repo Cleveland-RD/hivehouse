@@ -119,15 +119,12 @@ away_hub_caller() {
 # HH_PROJECT set to this hub's folder (the hub's start line does; an agent's is its project). A caller that is not marked is unchanged.
 # An environment that cannot be read is no proof either way: refused while a delegate file names this hub, as away_hub_caller refuses.
 only_the_marked_hub() {  # only_the_marked_hub <hub root> <command word>
-  local cpid mrc prc
+  local cpid
   cpid=$(hh_claude_ancestor) || return 0
-  hh_env_has "$cpid" HH_AWAY_BYPASS=1; mrc=$?
-  case "$mrc" in
-    1) return 0 ;;
-    0) hh_env_has "$cpid" "HH_PROJECT=$1"; prc=$?
-       [ "$prc" -eq 0 ] || hh_die 4 "hh-hub $2: this Claude carries the away marker but was not launched with HH_PROJECT=$1: only the hub that hh-hub away's start line launched may run it" ;;
-    *) away_now "$1" && hh_die 4 "hh-hub $2: this session's launch environment cannot be read, so the away marker cannot be checked: refused while the owner is away"
-       return 0 ;;
+  hh_marked_hub_ok "$1" "$cpid"
+  case "$?" in
+    1) hh_die 4 "hh-hub $2: this Claude carries the away marker but was not launched with HH_PROJECT=$1: only the hub that hh-hub away's start line launched may run it" ;;
+    2) hh_die 4 "hh-hub $2: this session's launch environment cannot be read, so the away marker cannot be checked: refused while the owner is away" ;;
   esac
 }
 # A project's name follows the agent-name rule (lower-case letters, digits, '_' and '-'): it becomes a tmux session, a
@@ -713,10 +710,17 @@ rotate)
   hh_is_typed_path "$root" || hh_die 4 "the hub's folder is not a path hivehouse will type: $root"
   hfile="$root/$HH_HUB_DIR/memory/hub-handoff.md"
   grep -q 'START HERE' "$hfile" 2>/dev/null || hh_die 4 "the hub's handoff $hfile is missing or has no START HERE block: the hub would wake with nothing to read; write it first (hh-resolve hub-handoff prints the template)"
+  # One rotation at a time: a second one would wait for the same idle pane and type /clear into the session the first had just restarted.
+  # The call takes the lock and hands it to its detached copy, which releases it as it ends; a lock whose process is gone is taken over.
+  rlock="$root/$HH_HUB_DIR/rotate.lock"
   if [ "$detached" = 0 ]; then   # the hub's last act: return at once, the rotation runs on with all three streams redirected
+    hh_lock_try "$rlock" "$(hh_holder_json $$)" \
+      || hh_die 4 "a rotation is already pending (process $(hh_json_get "$rlock/holder.json" .pid)): it types when the hub's pane goes idle; nothing was started"
     HH_PROJECT="$root" nohup "$0" rotate --detached --still "$still" --max "$max" --settle "$settle" </dev/null >>"$root/$HH_HUB_DIR/rotate.out" 2>&1 &
+    hh_holder_json $! > "$rlock/holder.json.tmp$$" 2>/dev/null && mv "$rlock/holder.json.tmp$$" "$rlock/holder.json" 2>/dev/null
     exit 0
   fi
+  trap 'hh_lock_release "$rlock" $$' EXIT
   export HH_PROJECT="$root"
   hubn=$(hub_name "$root") || hubn=$(hub_chosen_name "$root") || exit $?
   note() { printf '%s %s\n' "$(hh_now)" "$*" >> "$root/$HH_HUB_DIR/rotate.log"; }

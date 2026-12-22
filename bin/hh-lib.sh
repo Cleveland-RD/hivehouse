@@ -697,6 +697,51 @@ hh_hook_hub() {
   [ "$(hh_claude_ancestor)" = "$(hh_json_get "$hf" .claude_pid)" ] || return 1
   HK_HUB_ROOT=$root
 }
+# Whether a Claude may act as the hub, by its launch environment: 0 it may (it carries no away marker, or it was launched with the marker
+# for this hub), 1 it carries the marker and was not launched with HH_PROJECT=<hub root>, 2 its environment cannot be read while the owner
+# is away. hh-hub asks it of its caller, and the session hook of a resumed Claude.
+hh_marked_hub_ok() {  # hh_marked_hub_ok <hub root> <claude pid>
+  local mrc prc
+  hh_env_has "$2" HH_AWAY_BYPASS=1; mrc=$?
+  case "$mrc" in
+    1) return 0 ;;
+    0) hh_env_has "$2" "HH_PROJECT=$1"; prc=$?; [ "$prc" -eq 0 ] || return 1 ;;
+    *) ! hh_away_for_hub "$1" || return 2 ;;
+  esac
+}
+# The SessionStart hook's update of hub.json, so that hh-hub rotate and the Stop hook still know the hub after `claude --resume` or a
+# /clear, both of which make the record stale until the next hh-hub self. The recorded live Claude may record a new session id (a /clear
+# gives one). Another process takes the record only when it is proven to be that hub resumed: the recorded Claude is gone, the session is
+# the recorded one, the tmux server, pane and pane process are the recorded ones, the Claude runs inside that pane with no other Claude
+# between (a `claude -p --resume` from a Claude's own Bash is not the hub), and the away marker rule holds. Anything else changes nothing.
+hh_hub_reseat() {  # hh_hub_reseat <hub root> <session id of this start>
+  local root="$1" sid="$2" hf pid rpid rstart pane ppid p i=0
+  hf="$root/$HH_HUB_DIR/hub.json"
+  [ -f "$hf" ] && [ -n "$sid" ] || return 1
+  pid=$(hh_claude_ancestor) || return 1
+  rpid=$(hh_json_get "$hf" .claude_pid); rstart=$(hh_json_get "$hf" .claude_started)
+  [ -n "$rpid" ] || return 1
+  if hh_claude_is "$rpid" "$rstart"; then
+    [ "$pid" = "$rpid" ] && [ "$(hh_json_get "$hf" .session_id)" != "$sid" ] || return 1
+    hh_hub_record "$hf" '.session_id = $sid' --arg sid "$sid"; return
+  fi
+  [ "$(hh_json_get "$hf" .session_id)" = "$sid" ] || return 1
+  pane=$(hh_json_get "$hf" .pane); ppid=$(hh_json_get "$hf" .pane_pid)
+  [ -n "$pane" ] && [ "${TMUX_PANE:-}" = "$pane" ] && [ -n "${TMUX:-}" ] && [ "${TMUX%%,*}" = "$(hh_json_get "$hf" .socket)" ] || return 1
+  hh_pane_is "${TMUX%%,*}" "$pane" "$ppid" "$(hh_json_get "$hf" .pane_started)" || return 1
+  p=$pid
+  while [ "$p" != "$ppid" ]; do
+    p=$(/bin/ps -o ppid= -p "$p" 2>/dev/null); p=${p//[[:space:]]/}; i=$((i + 1))
+    [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null && [ "$i" -lt 64 ] || return 1
+    ! hh_is_claude "$p" || return 1
+  done
+  hh_marked_hub_ok "$root" "$pid" || return 1
+  hh_hub_record "$hf" '.claude_pid = $p | .claude_started = $s | .at = $at' --arg p "$pid" --arg s "$(hh_lstart "$pid")" --arg at "$(hh_now)"
+}
+hh_hub_record() {  # hh_hub_record <hub.json> <jq filter> [jq arguments]...: rewrites the record in place, whole or not at all
+  local hf="$1" filt="$2"; shift 2
+  jq "$@" "$filt" "$hf" > "$hf.tmp$$" 2>/dev/null && chmod go-w "$hf.tmp$$" && mv "$hf.tmp$$" "$hf" || { rm -f "$hf.tmp$$"; return 1; }
+}
 # The line that starts (hh-spawn) or restarts (hh-rotate) an agent from its handoff: one text, so they cannot drift. The
 # orchestrator itself (hh-self-rotate) reports to nobody, waits for nobody, and --self gives it no role or rules dir.
 hh_pickup_line() {  # hh_pickup_line <project name> <project root> <agent>

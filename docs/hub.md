@@ -61,7 +61,12 @@ One Claude session in the owner's work folder, the folder above every project, i
   its handoff, `.hivehouse-hub/memory/hub-handoff.md`, and runs `hh-hub rotate`: it waits until its pane is idle, checks
   it is still the recorded pane and process, types `/clear`, then its pickup line. `hh-hub context` shows its level. The
   handoff template and the pickup line are `rules/hub-handoff.md` and `rules/hub-pickup.md`; a file of the same name
-  under `custom/` overrides them (see [Customise](customise.md)). A hub started outside tmux cannot rotate. The away
+  under `custom/` overrides them (see [Customise](customise.md)). A hub started outside tmux cannot rotate. One
+  rotation is pending at a time: a second `hh-hub rotate` exits 4 and says so. The record follows the hub through its own
+  `/clear` and through `claude --resume` in the same pane: the session hook rewrites it only when the recorded Claude is
+  gone and the resumed one has the recorded session, tmux server, pane and pane process, runs inside that pane with no
+  other Claude above it, and passes the away marker's rule. A resume in a new pane or as a background job still needs
+  `hh-hub self`. The away
   beat is recreated at every start (and after `/clear`) when the owner is still away.
 - **Through the hub.** The orchestrator registers with `hh-spawn --self --hub <hub>`, so every pickup line, after each
   rotation too, says the owner talks through the hub. It sends its questions, plan, blockers and results there; the hub

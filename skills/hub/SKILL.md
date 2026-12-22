@@ -262,7 +262,9 @@ used are over that window: tell the owner once, and rotate at once, since a leve
 line, "last rotate: ...", is the last rotation that sent nothing (never idle, a dialog, another pane): tell the owner once. At or above `${user_config.rotate_at_percent}`%, which is
 the one rotation level for every session: finish what is in hand, update `.hivehouse-hub/memory/hub-handoff.md` (its START
 HERE block: who the owner is talking about, open tasks, the beat's job id, what waits on them; template: `hh-resolve
-hub-handoff`), and run `hh-hub rotate` as the last act of that turn. It returns at once; it waits until your pane is idle,
+hub-handoff`), and run `hh-hub rotate` as the last act of that turn. It returns at once, and a second one while a rotation is
+waiting is refused and starts nothing. After your own `/clear`, or a `claude --resume` in the same pane, the session hook
+updates that record, so you need no `hh-hub self` for it. The rotation waits until your pane is idle,
 checks it is still the pane and process `hh-hub self` recorded, types `/clear`, then your pickup line (`hh-resolve
 hub-pickup`), which sends you back to the handoff and to step 1. It needs the hub to run in tmux (`${CLAUDE_PLUGIN_ROOT}/bin/hh-hub start`); a refusal is
 not an error to work round: tell the owner. Never rotate in the middle of a message to the owner.

@@ -10,6 +10,8 @@ input=$(cat)
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
 if [ -n "$cwd" ] && [ -d "$cwd/$HH_HUB_DIR" ] && [ ! -L "$cwd/$HH_HUB_DIR" ]; then
   plugin=$(hh_plugin_name) || exit 0
+  # the hub resumed in its pane, or after its own /clear: hub.json follows it (only when it is proven to be that hub)
+  root=$(cd "$cwd" 2>/dev/null && pwd -P) && hh_hub_reseat "$root" "$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)"
   # a hub is already recorded and its Claude is alive: a second Claude here is not the hub and must not take its place (hh-hub self refuses it too)
   rpid=$(hh_json_get "$cwd/$HH_HUB_DIR/hub.json" .claude_pid 2>/dev/null) || rpid=""
   mine=$(hh_claude_ancestor 2>/dev/null) || mine=""
