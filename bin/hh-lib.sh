@@ -369,7 +369,7 @@ hh_lock_try() {  # hh_lock_try <lock> <holder json>: 0 taken, 1 busy
   if [ "$(cat "$lock/holder.json" 2>/dev/null)" != "$snap" ] || ! hh_lock_stale "$lock"; then
     rmdir "$guard" 2>/dev/null; return 1   # somebody else took it over first
   fi
-  mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$"
+  mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "${lock:?}.stale.$$"
   if mkdir "$lock" 2>/dev/null; then
     printf '%s\n' "$json" > "$lock/holder.json"; rmdir "$guard" 2>/dev/null; return 0
   fi
@@ -382,7 +382,7 @@ hh_lock_release() {  # hh_lock_release <lock> <pid>: removes the lock only when 
   local hp hl hc
   hp=$(hh_json_get "$1/holder.json" .pid); hl=$(hh_json_get "$1/holder.json" .lstart); hc=$(hh_json_get "$1/holder.json" .lstart_c)
   [ -n "$hp" ] && [ "$hp" = "$2" ] && { hh_lstart_is "$2" "$hc" || hh_lstart_is "$2" "$hl"; } || return 1
-  rm -rf "$1"
+  rm -rf "${1:?}"
 }
 # The one writer of a project's team.json (hh-spawn registers and closes agents, hh-hub window sets a window): under the file's own lock,
 # read it (an empty team when there is none), run the jq filter over it with the given jq arguments, write a temporary file, mv it in.

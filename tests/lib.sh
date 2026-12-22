@@ -154,7 +154,7 @@ t_remove_dirs() {  # t_remove_dirs <run dir>: the run's t_outside_tmp dirs, each
   [ -f "$1/run.dirs" ] || return 0
   while IFS= read -r d; do
     case "$d" in /tmp/hhtest-out.??????|/private/tmp/hhtest-out.??????) ;; *) continue ;; esac
-    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && rm -rf -- "$d"
+    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && rm -rf -- "${d:?}"
   done < "$1/run.dirs"
   return 0
 }
@@ -176,7 +176,7 @@ t_sweep_stale() {  # a run killed outright ran no teardown: the next t_setup fin
     t_reap "$d"                                 # by recorded pid and start time only: no group, no pattern
     t_stop_servers "$d"
     t_remove_dirs "$d"
-    rm -rf -- "$d" && echo "  (finished a stopped run's leftovers: $d)" >&2
+    rm -rf -- "${d:?}" && echo "  (finished a stopped run's leftovers: $d)" >&2
   done
   return 0
 }
@@ -279,7 +279,7 @@ t_repo() {  # t_repo <name> -> prints path of a fresh git repo with one commit
 # line is replaced only if it is found exactly once; production has no override of its own. Prints the copy's folder.
 t_delegate_bin() {
   local d="$T_TMP/delegate-bin" n
-  rm -rf "$d"; mkdir -p "$d"; cp -R "$HH_REPO_ROOT/bin/." "$d/"; t_plugin_beside "$d"
+  rm -rf "${d:?}"; mkdir -p "$d"; cp -R "$HH_REPO_ROOT/bin/." "$d/"; t_plugin_beside "$d"
   n=$(grep -c '^hh_delegate_now() { hh_delegate_read "$(hh_delegate_path)" 0; }$' "$d/hh-lib.sh")
   [ "$n" = 1 ] || { echo "t_delegate_bin: the production line matched $n times" >&2; return 1; }
   awk -v f="$1" -v u="$(id -u)" '/^hh_delegate_now\(\) \{ hh_delegate_read / { print "hh_delegate_now() { hh_delegate_read \"" f "\" " u "; }"; next } { print }' "$d/hh-lib.sh" > "$d/hh-lib.sh.new" && mv "$d/hh-lib.sh.new" "$d/hh-lib.sh"
@@ -290,7 +290,7 @@ t_delegate_bin() {
 # it is found exactly once; production has no override of its own. Prints the copy's folder.
 t_slot_bin() {
   local d n; d=$(mktemp -d "$T_TMP/slot-bin.XXXXXX") || return 1
-  rm -rf "$d"; mkdir -p "$d"; cp -R "$HH_REPO_ROOT/bin/." "$d/"; t_plugin_beside "$d"
+  rm -rf "${d:?}"; mkdir -p "$d"; cp -R "$HH_REPO_ROOT/bin/." "$d/"; t_plugin_beside "$d"
   for n in 'hh_machine_slot_dir() { if ' 'hh_machine_slot_owner() { echo 0; }'; do
     [ "$(grep -c -F -- "$n" "$d/hh-lib.sh")" = 1 ] || { echo "t_slot_bin: the production line '$n' did not match once" >&2; return 1; }
   done
@@ -302,7 +302,7 @@ t_slot_bin() {
 # instead, so the lines `hh-hub away` and `back` print can be tested against a folder the test controls. Found exactly once. Prints the copy.
 t_base_bin() {
   local d="$T_TMP/$1" n
-  rm -rf "$d"; mkdir -p "$d"; cp -R "$HH_REPO_ROOT/bin/." "$d/"; t_plugin_beside "$d"
+  rm -rf "${d:?}"; mkdir -p "$d"; cp -R "$HH_REPO_ROOT/bin/." "$d/"; t_plugin_beside "$d"
   n=$(grep -c '^hh_delegate_base() { if ' "$d/hh-lib.sh")
   [ "$n" = 1 ] || { echo "t_base_bin: the production line matched $n times" >&2; return 1; }
   awk -v b="$2" '/^hh_delegate_base\(\) \{ if / { print "hh_delegate_base() { echo \"" b "\"; }"; next } { print }' "$d/hh-lib.sh" > "$d/hh-lib.sh.new" && mv "$d/hh-lib.sh.new" "$d/hh-lib.sh"
@@ -312,7 +312,7 @@ t_base_bin() {
 # <candidates> (space-separated paths) instead, so the resolver can be tested with paths the test controls. Found exactly once.
 t_jq_bin() {
   local d="$T_TMP/$1" n
-  rm -rf "$d"; mkdir -p "$d"; cp -R "$HH_REPO_ROOT/bin/." "$d/"; t_plugin_beside "$d"
+  rm -rf "${d:?}"; mkdir -p "$d"; cp -R "$HH_REPO_ROOT/bin/." "$d/"; t_plugin_beside "$d"
   n=$(grep -c '^hh_jq_candidates() { echo ' "$d/hh-lib.sh")
   [ "$n" = 1 ] || { echo "t_jq_bin: the production line matched $n times" >&2; return 1; }
   awk -v c="$2" '/^hh_jq_candidates\(\) \{ echo / { print "hh_jq_candidates() { echo \"" c "\"; }"; next } { print }' "$d/hh-lib.sh" > "$d/hh-lib.sh.new" && mv "$d/hh-lib.sh.new" "$d/hh-lib.sh"
