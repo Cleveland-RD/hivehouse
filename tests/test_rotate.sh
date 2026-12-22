@@ -119,6 +119,38 @@ for i in $(seq 1 25); do case "$(log)" in *"rotated selfy"*) break ;; esac; slee
 assert_contains "the detached rotation cleared the pane" "$(screen selfy)" "CLEARED"
 assert_eq "...and sent the pickup line a second time" "$(screen selfy | grep -c "GOT: You are proj-selfy")" "2"
 assert_contains "...and logged it" "$(log)" "rotated selfy"
+
+# ---- the server team.json records: pane ids are per server ----
+# A caller whose HH_TMUX_SOCKET names another server, with a pane of the same id idle there, must neither read nor type on that one.
+twin() {  # twin <socket> <pane id>: a server at that socket whose pane of that id runs a fake claude
+  local op=%0
+  env -u HIVEHOUSE_HOME tmux -S "$1" new-session -d -s keep 'sleep 600'
+  while [ "${op#%}" -lt "$(( ${2#%} - 1 ))" ]; do op=$(tmux -S "$1" new-window -d -P -F '#{pane_id}' 'sleep 600'); done
+  op=$(tmux -S "$1" new-window -d -P -F '#{pane_id}' claude); sleep 1
+  assert_eq "(the other server has a pane with the agent's id)" "$op" "$2"
+}
+typed_on() { tmux -S "$1" capture-pane -p -J -S - -t "$2" | grep -cE 'CLEARED|GOT:|/clear'; }
+spawn far; fp=$(paneof far); OTHER="$T_TMP/other.sock"; twin "$OTHER" "$fp"
+nf=$(screen far | grep -c CLEARED)
+HH_TMUX_SOCKET="$OTHER" hh-rotate far --still 2 --settle 1 --max 20 >/dev/null 2>&1; assert_status "a caller on another server still rotates the agent" $? 0
+assert_eq "...on the agent's own server" "$(( $(screen far | grep -c CLEARED) - nf ))" "1"
+assert_eq "...and nothing reached the other server's pane of the same id" "$(typed_on "$OTHER" "$fp")" "0"
+
+# a pane that is gone is told at once, though tmux answers for it (3.7b: exit 0, an empty id)
+hh_tmux kill-pane -t "$fp"
+t0=$(date +%s); HH_TMUX_SOCKET="$OTHER" hh-rotate far --still 2 --settle 1 --max 30 >/dev/null 2>"$T_TMP/gone.err"; assert_status "a pane gone from its server is no agent to rotate, whatever another server holds" $? 2
+[ $(( $(date +%s) - t0 )) -lt 10 ] && ok "...at once" || bad "the gone pane was waited for"
+assert_contains "...and said to be gone" "$(cat "$T_TMP/gone.err")" "is gone"
+assert_eq "...and nothing was typed on the other server" "$(typed_on "$OTHER" "$fp")" "0"
+tmux -S "$OTHER" kill-server 2>/dev/null
+# one that goes while the rotation waits for it to be idle
+hh_tmux set-environment -g HH_FAKE_CLAUDE busy; spawn leaving; hh_tmux set-environment -g -u HH_FAKE_CLAUDE; lp=$(paneof leaving)
+t0=$(date +%s); ( hh-rotate leaving --still 2 --settle 1 --max 40 >/dev/null 2>"$T_TMP/left.err"; echo $? > "$T_TMP/left.rc" ) & job=$!
+sleep 3; hh_tmux kill-pane -t "$lp"; wait "$job"
+[ $(( $(date +%s) - t0 )) -lt 20 ] && ok "a pane that goes during the wait ends the wait" || bad "the wait ran on after its pane went: $(( $(date +%s) - t0 )) s"
+assert_eq "...as a pane that is gone" "$(cat "$T_TMP/left.rc")" "2"
+assert_contains "...said so" "$(cat "$T_TMP/left.err")" "is gone"
+assert_contains "...and logged" "$(log | tail -1)" "gone leaving"
 # a fresh repo: self-rotate sets .hivehouse up through hh_ensure_state, so it is excluded and a `git add -A` cannot track it
 fresh=$(t_repo fresh); (cd "$fresh" && hh-self-rotate nobody --still 1 --settle 1 >/dev/null 2>&1)
 grep -qx '/'"$T_STATE"'/' "$fresh/.git/info/exclude" && ok "self-rotate excludes $T_STATE in a fresh repo" || bad "self-rotate left $T_STATE unexcluded in a fresh repo"

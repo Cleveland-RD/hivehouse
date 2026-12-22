@@ -56,6 +56,12 @@ printf '%s\n' '──────── r ────────' $'❯\xc2\xa
 printf '%s\n' 'old: ❯ /clear' '──────── r ────────' $'❯\xc2\xa0\033[2mTry "x"\033[0m' '──────── r ────────' 'footer' | hh_pane_prompt_line | grep -q '/clear' && bad "an echo above the box was taken for the input line" || ok "an echo above the box is not the input line"
 printf '%s\n' '──────── r ────────' $'❯\xc2\xa0older line' $'❯\xc2\xa0/clear' '──────── r ────────' 'footer' | hh_pane_prompt_line | grep -q '/clear' && ok "the last prompt-marked line in the box is the input line" || bad "the input line is the last prompt-marked line in the box"
 pane=$(new_pane busy); wait_idle "$pane" 2 5; assert_status "a busy pane is not idle" $? 1
+# tmux answers for a pane that does not exist (3.7b: exit 0, an empty id), and such a pane is not waited for
+t0=$(date +%s); wait_idle %999 2 30; rc=$?; took=$(( $(date +%s) - t0 ))
+assert_status "a pane that is not there is not idle" "$rc" 1
+[ "$took" -lt 5 ] && ok "...and is told at once (${took}s of 30)" || bad "a pane that is not there was waited for: ${took}s of 30"
+# a greyed prompt suggestion, as captured: the prompt is empty
+printf '%s\n' '──────── r ────────' $'\033[39m❯\xc2\xa0\033[2mRun the tests again\033[0m' '──────── r ────────' 'footer' | hh_pane_idle_text; assert_status "a greyed suggestion on the prompt reads idle" $? 0
 # bash 3.2's letter ranges follow the locale: under en_US.UTF-8 `[a-z]` takes é, ß and capitals. Each check runs under both.
 for loc in C en_US.UTF-8; do
   for n in impl orchestrator a-b_c 9x; do (export LC_ALL=$loc; hh_is_agent_name "$n"); assert_status "agent name $n under $loc" $? 0; done
