@@ -152,6 +152,8 @@ ends "no refused call, an own EXIT trap" 0 "trap 'echo own-trap-ran' EXIT" true
 assert_contains "...which still runs" "$ENDS_OUT" "own-trap-ran"
 ends "no refused call, an own trap taken back" 0 "trap 'echo own-trap-ran' EXIT" 'trap - EXIT' true
 case "$ENDS_OUT" in *own-trap-ran*) bad "a trap that was taken back ran" ;; *) ok "...which does not run" ;; esac
+ends "no refused call, an EXIT trap set in a subshell" 0 t_setup "( trap 'echo sub-trap-ran' EXIT; true )" true
+assert_contains "...which runs when the subshell ends" "$ENDS_OUT" "sub-trap-ran"
 
 echo "-- a harness that cannot prove the guard does not start"
 mkdir -p "$T_TMP/copy/tests"; cp "$HH_REPO_ROOT/tests/lib.sh" "$T_TMP/copy/tests/lib.sh"; t_plugin_beside "$T_TMP/copy/tests"   # no tests/bin beside it
