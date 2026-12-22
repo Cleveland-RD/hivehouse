@@ -547,25 +547,25 @@ hh_pickup_seen() {  # hh_pickup_seen <session id> <typed line>
 # recorded one (a pane id is handed out again by a restarted tmux server, and an owner's shell outlives its Claude); the identity is
 # checked again before every send, since the wait for an idle pane can last minutes. Without a session record before the /clear nothing
 # can be confirmed: the rotation goes on by the screen alone and HH_ROTATE_UNCONFIRMED is 1.
-#   hh_rotate_pane <pane> <socket, or empty> <still s> <max s> <settle s> <verify cmd> <pickup cmd> <claude pid> <note>
+#   hh_rotate_pane <pane> <socket, or empty> <still s> <max s> <settle s> <verify cmd> <pickup cmd> [<claude pid> [<note>]]
 # <verify cmd> returns 0 while the pane is still the recorded one (it says so itself when not); <pickup cmd> prints the line to send,
 # asked after the clear. Returns 0 rotated; 1 never idle (nothing sent); 5 a dialog (nothing sent); 6 not the recorded pane (nothing
 # sent); 7 cleared but never idle again (pickup line not sent); 8 the /clear did not take effect (pickup line not sent); 9 the pickup
 # line was typed, once, and the new session does not show it; 10 the session was cleared since the rotation was asked for (nothing sent).
 HH_ROTATE_UNCONFIRMED=0
 hh_rotate_pane() {
-  local pane="$1" sock="$2" still="$3" max="$4" settle="$5" verify="$6" pickup="$7" cpid="$8" note="$9" rc seen new="" line i
+  local pane="$1" sock="$2" still="$3" max="$4" settle="$5" verify="$6" pickup="$7" cpid="${8:-}" note="${9:-}" rc seen new="" line i
   HH_ROTATE_UNCONFIRMED=0
   seen=$(hh_session_record "$cpid" .sessionId)   # the session the rotation was asked for
   [ -n "$seen" ] || HH_ROTATE_UNCONFIRMED=1
-  mkdir -p "${note%/*}"; printf '%s\n' "$cpid" > "$note"   # owed until this rotation types its own /clear
+  [ -z "$note" ] || { mkdir -p "${note%/*}"; printf '%s\n' "$cpid" > "$note"; }   # owed until this rotation types its own /clear
   wait_idle "$pane" "$still" "$max" "$sock"; rc=$?
   case "$rc" in 0) ;; 3) return 5 ;; *) return 1 ;; esac
   "$verify" || return 6
   # cleared by hand, or by an earlier rotation's late /clear, while this one waited: that session has been cleared already
   new=$(hh_session_record "$cpid" .sessionId)
-  [ -z "$seen" ] || [ -z "$new" ] || [ "$new" = "$seen" ] || { rm -f "$note"; return 10; }
-  hh_rotate_claim "$note" || return 10   # the session hook took it: a clear ran just now and the line is given
+  [ -z "$seen" ] || [ -z "$new" ] || [ "$new" = "$seen" ] || { [ -z "$note" ] || rm -f "$note"; return 10; }
+  [ -z "$note" ] || hh_rotate_claim "$note" || return 10   # the session hook took it: a clear ran just now and the line is given
   hh_tmux_on "$sock" send-keys -t "$pane" -l '/clear'; hh_tmux_on "$sock" send-keys -t "$pane" Enter
   sleep "$settle"
   # the UI left /clear on the input line (the last non-blank line of the pane is the footer): clear it and type it again, once
@@ -579,7 +579,7 @@ hh_rotate_pane() {
     i=0
     while new=$(hh_session_record "$cpid" .sessionId); [ -z "$new" ] || [ "$new" = "$seen" ]; do
       if [ "$i" -ge "$max" ]; then
-        printf '%s\n' "$cpid" > "$note"   # the /clear may still run: the session is then given its line by the hook
+        [ -z "$note" ] || printf '%s\n' "$cpid" > "$note"   # the /clear may still run: the session is then given its line by the hook
         new=$(hh_session_record "$cpid" .sessionId)
         # ...unless it ran just now, before the note was back: then this rotation goes on and types it
         [ -n "$new" ] && [ "$new" != "$seen" ] && hh_rotate_claim "$note" && break
