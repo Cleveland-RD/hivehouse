@@ -27,6 +27,7 @@ case "$do" in
   resume-clear) hook "$sid" resume >/dev/null 2>&1
     jq -nc --argjson p "$$" '{pid:$p, sessionId:"s3", name:"hub"}' > "$CLAUDE_CONFIG_DIR/sessions/$$.json"
     hook s3 clear >/dev/null 2>&1 ;;
+  nest) bash "$T_TMP/cl/claude" s1 resume "$tag.in" bare </dev/null >/dev/null 2>&1 ;;   # a second Claude, started by this one
   self) hh-hub self --name hub --window 200000 >/dev/null 2>"$T_TMP/$tag.err" ;;
   none) ;;
   *) hook "$sid" "$do" > "$T_TMP/$tag.hook" 2>&1
@@ -96,7 +97,8 @@ gone "$AGAIN"
 
 echo "-- a Claude that is not proven to be the recorded hub never takes the record"
 # each case starts from the first record, whose Claude is gone
-fresh() { cp "$T_TMP/hub.first" "$HJ"; [ -z "${1:-}" ] || { jq "$1" "$HJ" > "$HJ.n" && cp "$HJ.n" "$HJ"; }; cp "$HJ" "$T_TMP/hub.before"; }
+# (the Stop hook asks once a session, so each case starts unasked: else "not asked" proves nothing)
+fresh() { rm -f "$H/$T_HUB/rotate-asked.json"; cp "$T_TMP/hub.first" "$HJ"; [ -z "${1:-}" ] || { jq "$1" "$HJ" > "$HJ.n" && cp "$HJ.n" "$HJ"; }; cp "$HJ" "$T_TMP/hub.before"; }
 kept() { assert_eq "$1: the record is left alone" "$(jq -S . "$HJ")" "$(jq -S . "$T_TMP/hub.before")"; case "$(reason)" in *"hh-hub rotate"*) bad "...and the Stop hook asked it to rotate" ;; *) ok "...and it is not asked to rotate" ;; esac; }
 fresh; claude_in 1 s2 resume; kept "another session in the hub's pane"; gone "$CUR1"
 fresh 'del(.session_id)'; claude_in 1 s1 resume; kept "a record with no session id"; gone "$CUR1"
@@ -111,11 +113,15 @@ fresh '.claude_pid = "'"$LIVE"'" | .claude_started = "'"$(hh_lstart "$LIVE")"'"'
 fresh; N=$((N + 1)); TAG="r$N"
 TMUX="$HH_TMUX_SOCKET,1,0" TMUX_PANE="$P1" bash "$T_TMP/cl/claude" s1 resume "$TAG" bare </dev/null >/dev/null 2>&1
 kept "a Claude that is not inside the pane it names"
+fresh; claude_in 1 s2 nest; TAG="$TAG.in"; kept "a Claude that another Claude in the pane started"; gone "$CUR1"
 # a Claude started with the away marker but not as this hub's (no HH_PROJECT): as hh-hub self refuses it
 NC=$(t_node_claude "$H"); NODEBIN=$(command -v node); probe=$(t_env_probe HH_PROBE=1) && t_track "$probe"
 if [ -n "${probe:-}" ] && hh_env_has "$probe" HH_PROBE=1; then
-  marked() { N=$((N + 1)); TAG="r$N"; printf '%s\n' "HH_AWAY_BYPASS=1 $1 '$NODEBIN' '$NC' bash '$T_TMP/cl/claude' s1 resume '$TAG' bare" > "$T_TMP/q1"; waitfile "$T_TMP/$TAG.pid" || bad "the marked stand-in did not start"; CL=$(cat "$T_TMP/$TAG.pid"); t_track "$CL"; }
+  cp "$T_TMP/cl/claude" "$T_TMP/cl/step"   # the same steps under a name that is not claude
+  marked() { N=$((N + 1)); TAG="r$N"; printf '%s\n' "HH_AWAY_BYPASS=1 $1 '$NODEBIN' '$NC' bash '$T_TMP/cl/step' s1 resume '$TAG' bare" > "$T_TMP/q1"; waitfile "$T_TMP/$TAG.pid" || bad "the marked stand-in did not start"; CL=$(cat "$T_TMP/$TAG.pid"); t_track "$CL"; }
   fresh; marked ""; kept "a marked Claude not launched for this hub"; gone "$CL"
+  fresh; marked "HH_PROJECT='$H'"; assert_eq "a marked Claude launched for this hub is recorded" "$(field claude_pid)" "$(ps -o ppid= -p "$CL" | tr -d ' ')"
+  assert_contains "...and asked to rotate" "$(reason)" "hh-hub rotate"; gone "$CL"
 else
   echo "  SKIP no process here shows its launch environment: the marked case cannot be tried"
 fi
@@ -131,7 +137,7 @@ assert_contains "...and says so to its caller" "$err" "a rotation is already pen
 pending=$(printf '%s' "$err" | sed -n 's/.*(process \([0-9][0-9]*\)).*/\1/p')
 [ -n "$pending" ] && hh_alive "$pending" && ok "...naming the process that waits" || bad "no live process named: $err"
 if [ -n "$pending" ]; then
-  t_track "$pending"; gone "$pending"
+  t_track "$pending"; kill -9 "$pending"; gone "$pending"
   hub rotate --still 2 --settle 1 --max 3 >/dev/null 2>&1; assert_status "one whose process was killed holds nothing back" $? 0
   sleep 8
 fi
