@@ -110,6 +110,12 @@ sleep 6
 assert_not "nothing was typed into a dialog" "$(screen hub)" "/clear"
 assert_contains "...it is logged" "$(log | tail -1)" "dialog hub"
 
+# a pane that goes while the rotation waits is said to be gone, not waited for
+startfake busy
+hub rotate --still 2 --settle 1 --max 60 >/dev/null 2>&1; sleep 3; hh_tmux kill-session -t =hub
+i=0; while ! log | tail -1 | grep -q 'gone hub' && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+assert_contains "a hub pane that goes during the wait is logged as gone, at once" "$(log | tail -1)" "gone hub"
+
 # only into the pane and process that were recorded
 startfake hubself
 setrec() { jq "$1" "$P/hub.json" > "$P/hub.json.n" && mv "$P/hub.json.n" "$P/hub.json"; }
