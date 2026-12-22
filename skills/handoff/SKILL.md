@@ -82,8 +82,13 @@ When the orchestrator (or your own check) says the context is at `${user_config.
 ### How the orchestrator rotates
 
 - For an agent: read every session's level with `hh-context --all`; at the threshold ask for the update; on "done" run
-  `hh-rotate <agent>`. It waits until the pane is idle, sends `/clear`, checks it landed, sends the pickup line, and
-  logs the levels before and after in `.hivehouse/rotate.log`.
+  `hh-rotate <agent>`. It waits until the pane is idle, sends `/clear`, waits until Claude Code's session record shows
+  the new session, sends the pickup line, checks that the new session holds it, and logs the levels before and after in
+  `.hivehouse/rotate.log`. Only exit 0 is a rotation; send the agent its GO after it. Exit 8: the clear did not take
+  effect, no line was typed (the session gets it from the session hook if the clear runs later). Exit 9: the line was
+  typed once and is not seen: look at the pane, do not type it again blindly. Exit 4: a rotation of that agent is
+  already pending. Exit 10: the session was cleared since you asked. A line in the log ending "(unconfirmed)" means
+  Claude Code's record could not be read, so only the screen was judged.
 - For itself: update its own block, then `hh-self-rotate <orchestrator agent name>` as the last act of the turn. It
   detaches, waits until the orchestrator is idle, and does the same.
 - After a rotation, the agent re-reads any file before editing it; a remembered file may be stale.
