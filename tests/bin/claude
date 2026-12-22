@@ -7,6 +7,10 @@
 # on the input line), bare (reads with no prompt at all), busy (never still), ticking (a prompt that keeps being
 # redrawn, so never still), hook (runs the SessionStart hook as a Claude would, then idle), nested (starts a second Claude
 # below this one that runs the hook, as `claude -p` from an agent's own Bash does, then idle), hubself (runs hh-hub self --name $HH_FAKE_HUBNAME or hub, then idle); HH_FAKE_HUBSELF set runs hh-hub self first, in any mode. The variable reaches a pane through tmux -e, never inherited.
+# session, chatty, nopickup, clearlate and clearlost keep Claude Code's own record of the running session (<config dir>/sessions/<pid>.json) and its
+# transcript, run the SessionStart hook after a /clear, and give the cleared session a new id: session at once; chatty, with another message
+# in the transcript before each typed line; nopickup, writing no typed line into it; clearlate, only after the seconds in
+# <config dir>/clear-after (the /clear is shown, the prompt is idle and the old session still takes what is typed); clearlost, never.
 # The prompt box is what Claude Code 2.1.x draws: a rule, "❯" + U+00A0 + a dim placeholder, a rule, a footer.
 # the remote-host queries hh-remote-sync makes (no model, no prompt): version, and the plugin's install path and version;
 # HH_FAKE_PLUGIN_LIST names a file to list instead, and HH_FAKE_PLUGIN_CALLS a file each `plugin list` call is logged to
@@ -66,6 +70,29 @@ case "${HH_FAKE_CLAUDE:-idle}" in
   frozenwork) cat "$HH_FAKE_DIALOG"; while IFS= read -rsn1 k; do :; done ;;   # a static capture of a working session (an empty prompt box and a working line)
   bare) cat ;;
   ticking) while :; do date; box; sleep 0.3; done ;;
+  session|chatty|nopickup|clearlate|clearlost)
+    cfg=$CLAUDE_CONFIG_DIR; mkdir -p "$cfg/sessions" "$cfg/projects/p"; me=$$
+    sid() { jq -r .sessionId "$cfg/sessions/$me.json"; }
+    record() { jq -nc --argjson p "$me" --arg s "s$me-$1" '{pid:$p, sessionId:$s, name:"fake", kind:"interactive"}' > "$cfg/sessions/$me.json.n" && mv "$cfg/sessions/$me.json.n" "$cfg/sessions/$me.json"; : >> "$cfg/projects/p/s$me-$1.jsonl"; }
+    said() { jq -nc --arg t "$1" '{type:"user", message:{role:"user", content:$t}}' >> "$cfg/projects/p/$(sid).jsonl"; }
+    cleared() {
+      local n; n=$(sid); record "$(( ${n##*-} + 1 ))"
+      jq -nc --arg s "$(sid)" --arg t "$cfg/projects/p/$(sid).jsonl" --arg c "$PWD" '{session_id:$s, transcript_path:$t, source:"clear", cwd:$c, hook_event_name:"SessionStart"}' | hh-session-hook >> "$cfg/hook-$me.out" 2>&1
+    }
+    record 1; box
+    while IFS= read -r line; do
+      case "$line" in
+        /clear) printf '\033[2J\033[HCLEARED\n'; box
+          case "$HH_FAKE_CLAUDE" in
+            clearlost) ;;
+            clearlate) ( sleep "$(cat "$cfg/clear-after" 2>/dev/null || echo 5)"; cleared ) & ;;
+            *) cleared ;;
+          esac ;;
+        *) [ "$HH_FAKE_CLAUDE" != chatty ] || said "a message from another session"
+          [ "$HH_FAKE_CLAUDE" = nopickup ] || said "$line"
+          printf 'GOT: %s\n' "$line"; box ;;
+      esac
+    done ;;
   *)  # idle, retryclear, clearbusy: a line reader that understands /clear
     n=0; box
     while IFS= read -r line; do

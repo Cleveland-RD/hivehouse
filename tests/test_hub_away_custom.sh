@@ -48,6 +48,11 @@ assert_not "...not custom/'s" "$(cat "$P/memory/hub-handoff.md" 2>/dev/null)" "C
 mkdel "$((NOW - 10))"
 rm -f "$P/memory/hub-handoff.md"; asclaude
 assert_not "an expired delegate file: custom/ is still not read for the template" "$(cat "$P/memory/hub-handoff.md" 2>/dev/null)" "CUSTOM-TEMPLATE"
+# ...and the message says what is so: a file is there and refused, not that the owner is away
+err=$(cd "$H" && HH_PROJECT="$H" "$DB/hh-resolve" hub-pickup 2>&1 >/dev/null)
+assert_contains "an expired delegate file is named as the reason" "$err" "has expired"
+assert_contains "...with what removes it" "$err" "hh-hub back"
+assert_not "...and nobody is said to be away" "$err" "the owner is away"
 
 # a delegate file that names ANOTHER hub is no leave for this one: custom/ is read here as in relay mode
 mkdel "$((NOW + 3600))"; mkdir -p "$T_TMP/otherhub/$T_HUB"; printf "$T_DELEGATE_LINE1"'\nhub=%s\nuntil=%s\nmcp=\n' "$T_TMP/otherhub" "$((NOW + 3600))" > "$DF"; chmod 644 "$DF"
@@ -65,4 +70,7 @@ hh_tmux set-environment -g -u HH_FAKE_CLAUDE; hh_tmux set-environment -g -u HH_F
 pane=$(paneof hub); i=0; while [ "$(jq -r '.pane // empty' "$P/hub.json" 2>/dev/null)" != "$pane" ] && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
 hub rotate --still 2 --settle 1 --max 30 >/dev/null 2>&1; rotated 1
 assert_contains "not away: the custom pickup line is typed" "$(screen hub)" "GOT: CUSTOM-PICKUP hub"
+# the detached rotation, with the file expired again
+rm -f "$P/rotate.out"; mkdel "$((NOW - 10))"; hub rotate --still 2 --settle 1 --max 30 >/dev/null 2>&1; rotated 2
+assert_contains "the detached rotation says the same of its pickup line" "$(cat "$P/rotate.out" 2>/dev/null)" "has expired"
 t_done

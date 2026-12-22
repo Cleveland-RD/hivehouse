@@ -106,4 +106,20 @@ jq -nc '{agents:[{name:"implementer",pane:"%1",window:200000}]}' > "$r/$T_STATE/
 session "$r" implementer sM "$FIX"; reg "$r" implementer; SID=sM; out=$(NOLEVEL=1 stop "$r"); assert_eq "an unset option: the default (50) rotates a session at 50%" "$(printf '%s' "$out" | jq -r .decision)" "block"
 PX="$T_TMP/plug90"; mkdir -p "$PX/.claude-plugin"; cp -R "$HH_REPO_ROOT/bin" "$PX/bin"; jq '.userConfig.rotate_at_percent.default = 90' "$HH_REPO_ROOT/.claude-plugin/plugin.json" > "$PX/.claude-plugin/plugin.json"
 session "$r" implementer sN "$FIX"; reg "$r" implementer; SID=sN; out=$(NOLEVEL=1 HOOK_CMD="$PX/bin/hh-stop-hook" stop "$r"); assert_eq "...and it is plugin.json's: a default of 90 leaves 50% alone" "$out" ""
+echo "-- asked again: after ten more points, and after a rotation that failed"
+lvl() {  # lvl <percent>: the agent's transcript now reads that percent of its 200000 window
+  jq -nc --argjson n "$(( $1 * 2000 ))" '{type:"assistant", isSidechain:false, message:{model:"claude-sonnet-5-5", usage:{input_tokens:$n, cache_read_input_tokens:0, cache_creation_input_tokens:0, output_tokens:0}}}' > "$T_TMP/lvl.jsonl"
+  session "$r" implementer sA "$T_TMP/lvl.jsonl"; }
+asked() { reg "$r" implementer   # the registry names the stand-in of one run; each ask is a new one
+  printf '%s' "$(stop "$r" 50 "${1:-false}")" | jq -r '.reason // empty' 2>/dev/null; }
+reg "$r" implementer; SID=sA; rm -f "$r/$T_STATE/team/implementer/rotate-asked.json" "$r/$T_STATE/rotate.log"
+lvl 55; [ -n "$(asked)" ] && ok "asked at 55" || bad "not asked at 55"
+lvl 60; assert_eq "...not again at 60" "$(asked)" ""
+lvl 65; assert_eq "...not from inside a stop it continued" "$(asked true)" ""
+[ -n "$(asked)" ] && ok "...again at 65, ten points on" || bad "not asked again ten points on"
+lvl 66; assert_eq "...and not at once after that" "$(asked)" ""
+printf '2026-12-22T00:00:00Z FAILED implementer the clear did not take effect\n' > "$r/$T_STATE/rotate.log"; rm -f "$r/$T_STATE/team/implementer/rotate-asked.json"
+case "$(asked)" in *"the clear did not take effect"*) ok "after a failed rotation the ask names why" ;; *) bad "the failure is not named" ;; esac
+printf '2026-12-22T00:01:00Z rotated implementer 55%% -> 5%%\n' >> "$r/$T_STATE/rotate.log"; rm -f "$r/$T_STATE/team/implementer/rotate-asked.json"
+case "$(asked)" in *"did not take effect"*) bad "a failure that a later rotation put right is still named" ;; '') bad "not asked" ;; *) ok "...and not once a later rotation worked" ;; esac
 t_done

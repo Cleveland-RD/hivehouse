@@ -76,9 +76,8 @@ assert_eq "...and nothing was typed (no Claude)" "$(cleared)" "$c0"
 setteam rec ". + {claude_pid: $(printf '%s' "$good" | jq -r .pane_pid | jq -R .), claude_started: $(printf '%s' "$good" | jq -r .pane_started | jq -R .)}"
 hh-rotate rec --still 2 --settle 1 >/dev/null 2>&1; assert_status "the recorded pane and Claude are rotated" $? 0
 setteam rec '.pane_pid = "1"'
-hh-self-rotate rec --still 2 --settle 1 >/dev/null 2>&1; assert_status "self-rotate forks" $? 0
-t=0; while ! grep -q "not the one recorded" $T_STATE/rotate.out 2>/dev/null && [ $t -lt 20 ]; do sleep 1; t=$((t + 1)); done
-assert_contains "self-rotate refuses a mismatched pane, nothing typed" "$(cat $T_STATE/rotate.out 2>/dev/null)" "not the one recorded"
+err=$(hh-self-rotate rec --still 2 --settle 1 2>&1 >/dev/null); assert_status "self-rotate tells its caller of a mismatched pane, before it forks" $? 6
+assert_contains "...in words, nothing typed" "$err" "not the one recorded"
 rm -f $T_STATE/rotate.out
 
 # the identity is checked again just before each send: a pane that changed during the wait for an idle prompt gets nothing
