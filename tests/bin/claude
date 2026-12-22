@@ -10,7 +10,8 @@
 # session, chatty, nopickup, clearlate and clearlost keep Claude Code's own record of the running session (<config dir>/sessions/<pid>.json) and its
 # transcript, run the SessionStart hook after a /clear, and give the cleared session a new id: session at once; chatty, with another message
 # in the transcript before each typed line; nopickup, writing no typed line into it; clearlate, only after the seconds in
-# <config dir>/clear-after (the /clear is shown, the prompt is idle and the old session still takes what is typed); clearlost, never.
+# <config dir>/clear-after (the /clear is shown, the prompt is idle and the old session still takes what is typed); clearlost, never, until the
+# file <config dir>/heal exists. The late clear runs in a new bash -c: a fork of this script would read as a second Claude to the hook.
 # The prompt box is what Claude Code 2.1.x draws: a rule, "❯" + U+00A0 + a dim placeholder, a rule, a footer.
 # the remote-host queries hh-remote-sync makes (no model, no prompt): version, and the plugin's install path and version;
 # HH_FAKE_PLUGIN_LIST names a file to list instead, and HH_FAKE_PLUGIN_CALLS a file each `plugin list` call is logged to
@@ -84,8 +85,9 @@ case "${HH_FAKE_CLAUDE:-idle}" in
       case "$line" in
         /clear) printf '\033[2J\033[HCLEARED\n'; box
           case "$HH_FAKE_CLAUDE" in
-            clearlost) ;;
-            clearlate) ( sleep "$(cat "$cfg/clear-after" 2>/dev/null || echo 5)"; cleared ) & ;;
+            clearlost) [ ! -e "$cfg/heal" ] || cleared ;;
+            clearlate) export cfg me; export -f sid record cleared
+              bash -c 'sleep "$1"; cleared' late "$(cat "$cfg/clear-after" 2>/dev/null || echo 5)" & ;;
             *) cleared ;;
           esac ;;
         *) [ "$HH_FAKE_CLAUDE" != chatty ] || said "a message from another session"

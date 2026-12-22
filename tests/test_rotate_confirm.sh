@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A rotation either really happened, and the fresh session has its pickup line, or it is reported as failed with the reason.
+# A rotation of an agent either really happened, and the fresh session has its pickup line, or it is reported as failed with the reason.
 # The fake claude's session modes (tests/bin/claude) keep Claude Code's session record and transcript, so that a /clear that
 # ran late, never ran, or left a pickup line nobody received can be told from one that worked.
 . "$(dirname "$0")/lib.sh"
@@ -36,6 +36,7 @@ assert_contains "...the fresh session has the pickup line" "$(said "$(sid ok)")"
 [ "$(sid ok)" != "$first" ] && ok "...in a new session" || bad "the session id did not change"
 assert_contains "...logged as rotated" "$(log | tail -1)" "rotated ok "
 case "$(log | tail -1)$(err)" in *unconfirmed*) bad "a confirmed rotation reads as unconfirmed" ;; *) ok "...and nothing says unconfirmed" ;; esac
+assert_eq "...and the session hook gives no second copy of the line" "$(given ok)" "0"
 spawn chat chatty; rot chat --max 20; assert_status "a pickup line that is not the first entry is found" $? 0
 
 echo "-- the clear runs late"
@@ -43,6 +44,7 @@ spawn late1 clearlate; echo 6 > "$CFG/clear-after"; first=$(sid late1)
 rot late1 --max 30; assert_status "a clear that runs seconds later is waited for" $? 0
 assert_eq "...nothing was typed into the old session" "$(said "$first")" ""
 assert_contains "...the new one has the pickup line" "$(said "$(sid late1)")" "You are proj-late1. Read"
+assert_eq "...typed, not given by the session hook as well" "$(given late1)" "0"
 
 echo "-- the clear never runs"
 spawn lost clearlost; mkdir -p $T_STATE/team/lost; echo '{"session_id":"x","level":55}' > $T_STATE/team/lost/rotate-asked.json
@@ -51,6 +53,24 @@ assert_contains "...saying so" "$(err)" "did not take effect"
 assert_eq "...and no pickup line was typed" "$(typed lost)" "0"
 not_rotated lost
 [ ! -e $T_STATE/team/lost/rotate-asked.json ] && ok "...and the Stop hook may ask again" || bad "the Stop hook's marker is still there"
+
+echo "-- a rotation that works after one that failed"
+spawn heal clearlost
+rot heal --max 8; assert_status "it fails first" $? 8
+touch "$CFG/heal"; rot heal --max 20; assert_status "the next one works" $? 0
+assert_eq "...with one pickup line in all: typed" "$(typed heal)" "1"
+assert_eq "...and none from the session hook for the failure before it" "$(given heal)" "0"
+
+echo "-- a session cleared after the rotation was asked for is not cleared again"
+spawn byhand session
+( hh-rotate byhand --still 6 --settle 1 --max 30 >/dev/null 2>"$T_TMP/byhand.err"; echo $? > "$T_TMP/byhand.rc" ) & a=$!; sleep 2
+# a /clear typed by hand while the rotation waits: the same process, a new session id
+jq '.sessionId = "byhand2"' "$CFG/sessions/$(cpid byhand).json" > "$T_TMP/rec.n" && cp "$T_TMP/rec.n" "$CFG/sessions/$(cpid byhand).json"
+wait $a
+assert_contains "...to its caller" "$(cat "$T_TMP/byhand.err")" "cleared since"
+assert_eq "the waiting rotation says so (exit 10)" "$(cat "$T_TMP/byhand.rc")" "10"
+assert_eq "...types nothing" "$(screen byhand | grep -cE 'CLEARED|GOT: ')" "0"
+assert_contains "...and logs why" "$(log | grep ' byhand ' | grep -v pending | tail -1)" "cleared since"
 
 echo "-- the pickup line is not received"
 spawn deaf nopickup
@@ -97,33 +117,4 @@ e=$(hh-self-rotate moved --still 2 --settle 1 2>&1 >/dev/null); assert_status "h
 assert_contains "...says why" "$e" "not the one recorded"
 assert_contains "...and logs it" "$(log | tail -1)" "identity moved"
 
-echo "-- the hub"
-H="$T_TMP/work"; mkdir -p "$H"; H=$(cd "$H" && pwd -P); P="$H/$T_HUB"
-hub() { (cd "$H" && hh-hub "$@"); }
-hub init >/dev/null
-printf '# hub handoff\n\n## START HERE\nx\n' > "$P/memory/hub-handoff.md"
-starthub() {  # starthub <fake mode>
-  hh_tmux kill-session -t =hub 2>/dev/null; rm -f "$P/hub.json" "$P/rotate.log"
-  hh_tmux set-environment -g HH_FAKE_CLAUDE "$1"; hh_tmux set-environment -g HH_FAKE_HUBSELF 1; hub start >/dev/null 2>&1
-  hh_tmux set-environment -g -u HH_FAKE_CLAUDE; hh_tmux set-environment -g -u HH_FAKE_HUBSELF
-  local i=0; while [ -z "$(jq -r '.pane // empty' "$P/hub.json" 2>/dev/null)" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
-}
-hublog() { cat "$P/rotate.log" 2>/dev/null; }
-await() { local i=0; while ! hublog | grep -q "$1" && [ $i -lt 60 ]; do sleep 0.5; i=$((i + 1)); done; }
-starthub session
-hub rotate --still 2 --settle 1 --max 20 >/dev/null 2>&1; assert_status "the hub rotates" $? 0
-await 'rotated hub'; assert_contains "...confirmed" "$(hublog | tail -1)" "rotated hub"
-case "$(hublog | tail -1)" in *unconfirmed*) bad "a confirmed hub rotation reads as unconfirmed" ;; *) ok "...not unconfirmed" ;; esac
-starthub clearlost
-hub rotate --still 2 --settle 1 --max 8 >/dev/null 2>&1; await FAILED
-assert_contains "a hub whose clear never runs is logged as failed" "$(hublog | tail -1)" "FAILED hub "
-assert_contains "...and hh-hub context tells it" "$(hub context 2>&1)" "did not take effect"
-starthub clearlate; echo 20 > "$CFG/clear-after"; hp=$(jq -r .claude_pid "$P/hub.json")
-hub rotate --still 2 --settle 1 --max 8 >/dev/null 2>&1; await FAILED
-i=0; while ! grep -q "You are hub\. Read" "$CFG/hook-$hp.out" 2>/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
-assert_eq "a hub whose clear lands late gets its pickup line from the session hook, once" "$(grep -c 'You are hub\. Read' "$CFG/hook-$hp.out" 2>/dev/null)" "1"
-starthub session; jq '.pane_pid = "1"' "$P/hub.json" > "$P/hub.json.n" && mv "$P/hub.json.n" "$P/hub.json"
-e=$(hub rotate --still 2 --settle 1 --max 8 2>&1 >/dev/null); assert_status "a hub pane that is not the recorded one is told to the caller" $? 6
-assert_contains "...saying why" "$e" "not the one recorded"
-assert_contains "...and logged" "$(hublog | tail -1)" "identity hub"
 t_done

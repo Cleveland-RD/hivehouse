@@ -34,6 +34,8 @@ case "$do" in
      printf '{"session_id":"%s","hook_event_name":"Stop","stop_hook_active":false}' "$sid" | CLAUDE_PLUGIN_OPTION_ROTATE_AT_PERCENT=50 hh-stop-hook > "$T_TMP/$tag.stop" 2>&1 ;;
 esac
 echo $$ > "$T_TMP/$tag.pid"
+# the idle fake's /clear gives no new session id, so it keeps no session record: a rotation of it is not judged by one
+rm -f "$CLAUDE_CONFIG_DIR/sessions/$$.json"
 HH_FAKE_CLAUDE=$mode exec bash "$ROOT/tests/bin/claude"
 CL
 # the pane's own process, the owner's shell: it runs what is asked of it, one Claude after another

@@ -118,6 +118,8 @@ lvl 60; assert_eq "...not again at 60" "$(asked)" ""
 lvl 65; assert_eq "...not from inside a stop it continued" "$(asked true)" ""
 [ -n "$(asked)" ] && ok "...again at 65, ten points on" || bad "not asked again ten points on"
 lvl 66; assert_eq "...and not at once after that" "$(asked)" ""
+printf '2026-12-22T00:00:00Z FAILED reviewer pickup not received\n' > "$r/$T_STATE/rotate.log"; rm -f "$r/$T_STATE/team/implementer/rotate-asked.json"
+case "$(asked)" in *"pickup not received"*) bad "another agent's failure is named" ;; '') bad "not asked" ;; *) ok "another agent's failed rotation is not named" ;; esac
 printf '2026-12-22T00:00:00Z FAILED implementer the clear did not take effect\n' > "$r/$T_STATE/rotate.log"; rm -f "$r/$T_STATE/team/implementer/rotate-asked.json"
 case "$(asked)" in *"the clear did not take effect"*) ok "after a failed rotation the ask names why" ;; *) bad "the failure is not named" ;; esac
 printf '2026-12-22T00:01:00Z rotated implementer 55%% -> 5%%\n' >> "$r/$T_STATE/rotate.log"; rm -f "$r/$T_STATE/team/implementer/rotate-asked.json"
