@@ -74,6 +74,23 @@ for FORM in self hub; do
   else refused "another process in the pane" 4 "not recorded"; fi
 done
 
+FORM=self
+echo "-- the detached copy is the close's own"
+reset
+(cd "$r" && hh-self-close --detached "$r" orchestrator 1 5 >"$T_TMP/out" 2>&1); [ $? -ne 0 ] && ok "called directly it ends non-zero" || bad "a direct --detached call succeeded"
+assert_eq "...and types nothing" "$(typed)" ""
+assert_eq "...nor ends the session" "$(exits)" "0"
+
+echo "-- a team record that cannot be read"
+reset; printf 'not json\n' > "$WT/$T_STATE/team.json"
+refused "another root's team.json is not readable: whether an agent runs cannot be told" 4 "cannot be read"
+
+echo "-- a session cleared during the wait, its new start recorded and a handoff saved in it"
+reset gated-exits; close; assert_status "accepted" $? 0
+sleep 2; record "$(cpid)" s2 proj-orchestrator; jq -nc --arg at "$(iso_ago 0)" '{session_id:"s2", transcript_path:"/nowhere", source:"clear", at:$at}' > "$ST/team/orchestrator/session.json"
+sleep 1; touch "$HANDOFF"; : > "$FLAG"
+stopped "the new session is not the one the close was asked for" "cleared since"
+
 echo "-- closing is pre-approved nowhere"
 n=$(grep -rhE 'allowed-tools:|^ALLOWED=' "$HH_REPO_ROOT/skills" "$HH_REPO_ROOT/bin/hh-spawn" | grep -cE 'hh-self-close|hh-hub close|hh-hub c?\*|Bash\(hh-hub \*\)')
 assert_eq "no skill and no agent setting lists a close command" "$n" "0"

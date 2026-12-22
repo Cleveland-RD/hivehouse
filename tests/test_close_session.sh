@@ -69,6 +69,9 @@ for FORM in self hub; do
   ps -p "$p" >/dev/null 2>&1 && ok "...the session is left as it is" || bad "the session was ended"
   reset gated-exits; close; sleep 2; record "$(cpid)" s1 proj-orchestrator shell; : > "$FLAG"
   stopped "a background command was started meanwhile" "background"
+  reset busy; MAX=15 close; assert_status "$FORM: accepted while busy" $? 0
+  sleep 2; hh_tmux kill-session -t =o
+  stopped "the pane went during the wait" "not the one recorded"
   reset dialog; close; assert_status "$FORM: accepted with a dialog up" $? 0
   stopped "a dialog is never typed into" "dialog"
   reset busy; MAX=3 close
