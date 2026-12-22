@@ -375,6 +375,9 @@ hh_lock_try() {  # hh_lock_try <lock> <holder json>: 0 taken, 1 busy
   fi
   rmdir "$guard" 2>/dev/null; return 1
 }
+hh_lock_hand() {  # hh_lock_hand <lock> <pid>: a lock this process took now names the detached copy that goes on with the work and releases it
+  hh_holder_json "$2" > "$1/holder.json.tmp$$" 2>/dev/null && mv "$1/holder.json.tmp$$" "$1/holder.json" 2>/dev/null
+}
 hh_lock_release() {  # hh_lock_release <lock> <pid>: removes the lock only when the record is that process's own
   local hp hl hc
   hp=$(hh_json_get "$1/holder.json" .pid); hl=$(hh_json_get "$1/holder.json" .lstart); hc=$(hh_json_get "$1/holder.json" .lstart_c)

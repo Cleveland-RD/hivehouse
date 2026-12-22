@@ -717,7 +717,7 @@ rotate)
     hh_lock_try "$rlock" "$(hh_holder_json $$)" \
       || hh_die 4 "a rotation is already pending (process $(hh_json_get "$rlock/holder.json" .pid)): it types when the hub's pane goes idle; nothing was started"
     HH_PROJECT="$root" nohup "$0" rotate --detached --still "$still" --max "$max" --settle "$settle" </dev/null >>"$root/$HH_HUB_DIR/rotate.out" 2>&1 &
-    hh_holder_json $! > "$rlock/holder.json.tmp$$" 2>/dev/null && mv "$rlock/holder.json.tmp$$" "$rlock/holder.json" 2>/dev/null
+    hh_lock_hand "$rlock" $!
     exit 0
   fi
   trap 'hh_lock_release "$rlock" $$' EXIT
