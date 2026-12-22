@@ -1120,6 +1120,22 @@ hh_is_host_name() {  # hh_is_host_name <name>: 0 when it is one
   return 0
 }
 
+# Did typed text reach the prompt box? Asked before every Enter that follows it (hh-hub type, closing). The screen redraws as the keys
+# arrive, so it is looked at again until the box holds exactly the text, at most 6 seconds.
+hh_pane_arrived() {  # hh_pane_arrived <pane> <socket, or empty> <text>: 0 the box holds exactly it, 1 it does not, 3 a dialog is up
+  local want text box rc n=0
+  want=$(printf '%s' "$3" | hh_prompt_squash)
+  while :; do
+    sleep 0.3; n=$((n + 1))
+    text=$(hh_pane_text "$1" "$2")
+    printf '%s\n' "$text" | hh_pane_idle_text; rc=$?
+    box=$(printf '%s\n' "$text" | hh_pane_prompt_text)   # the whole input region (Claude Code wraps a long line inside its box), all whitespace removed
+    [ "$rc" -ne 3 ] && [ "$box" != "$want" ] && [ "$n" -lt 20 ] || break
+  done
+  [ "$rc" -ne 3 ] || return 3
+  [ "$box" = "$want" ]
+}
+
 # ---- reading a dialog (the hub shows it to the owner, who answers through hh-hub answer) ------------------------------
 # TIED TO THE CLAUDE CODE TERMINAL UI (captured from 2.1.291; tests/fixtures/dialogs/). A dialog replaces the prompt box: a
 # rule, its text, then options and a footer line ("Esc to cancel", "Enter to confirm", "Enter to select"). Permission and
