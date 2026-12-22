@@ -9,9 +9,10 @@ if [ "${1:-}" != "--detached" ]; then
   ROOT=$(hh_project_root) || exit $?
   HH_PROJECT="$ROOT" hh_ensure_state || exit $?   # excludes $HH_STATE_DIR and refuses (exit 3) a tracked one, before any write or fork
   LOG="$ROOT/$HH_STATE_DIR/rotate.out"
+  # the checks that refuse a rotation, run while somebody still reads the answer
+  HH_PROJECT="$ROOT" "$(dirname "$0")/hh-rotate" --check "$@" || exit $?
   # taken here, so that a second call is told now; the detached copy goes on with it
   lock="$ROOT/$HH_STATE_DIR/team/$1/rotate.lock"
-  hh_is_agent_name "$1" || hh_die 2 "no agent named $1 in this project's team"
   hh_rotate_lock "$ROOT" "$1"
   HH_PROJECT="$ROOT" nohup "$0" --detached "$@" </dev/null >>"$LOG" 2>&1 &
   hh_lock_hand "$lock" $!

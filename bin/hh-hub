@@ -689,6 +689,15 @@ rotate)
   hh_is_typed_path "$root" || hh_die 4 "the hub's folder is not a path hivehouse will type: $root"
   hfile="$root/$HH_HUB_DIR/memory/hub-handoff.md"
   grep -q 'START HERE' "$hfile" 2>/dev/null || hh_die 4 "the hub's handoff $hfile is missing or has no START HERE block: the hub would wake with nothing to read; write it first (hh-resolve hub-handoff prints the template)"
+  export HH_PROJECT="$root"
+  hubn=$(hub_name "$root") || hubn=$(hub_chosen_name "$root") || exit $?
+  note() { printf '%s %s\n' "$(hh_now)" "$*" >> "$root/$HH_HUB_DIR/rotate.log"; }
+  verify() {
+    hub_pane_is "$root" && return 0
+    note "identity $hubn (nothing sent)"
+    echo "$HH_PREFIX: the pane $pane is not the one recorded for the hub (or its Claude is gone); nothing was typed" >&2; return 1
+  }
+  [ "$detached" = 1 ] || verify || exit 6   # told to the caller: nobody reads the detached copy's answer
   # One rotation at a time: a second one would wait for the same idle pane and type /clear into the session the first had just restarted.
   # The call takes the lock and hands it to its detached copy, which releases it as it ends; a lock whose process is gone is taken over.
   rlock="$root/$HH_HUB_DIR/rotate.lock"
@@ -700,14 +709,6 @@ rotate)
     exit 0
   fi
   trap 'hh_lock_release "$rlock" $$' EXIT
-  export HH_PROJECT="$root"
-  hubn=$(hub_name "$root") || hubn=$(hub_chosen_name "$root") || exit $?
-  note() { printf '%s %s\n' "$(hh_now)" "$*" >> "$root/$HH_HUB_DIR/rotate.log"; }
-  verify() {
-    hub_pane_is "$root" && return 0
-    note "identity $hubn (nothing sent)"
-    echo "$HH_PREFIX: the pane $pane is not the one recorded for the hub (or its Claude is gone); nothing was typed" >&2; return 1
-  }
   pickup() { hub_pickup_line "$root" "$hubn"; }
   verify || exit 6
   hh_rotate_pane "$pane" "$sock" "$still" "$max" "$settle" verify pickup "$(hh_json_get "$hf" .claude_pid)" "$root/$HH_HUB_DIR/rotate-owed"; rc=$?

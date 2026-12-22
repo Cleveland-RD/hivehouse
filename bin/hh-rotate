@@ -8,9 +8,10 @@
 # rotation is logged to .hivehouse/rotate.log, 8 and 9 as "FAILED <agent> <why>"; a rotation nothing could confirm says "(unconfirmed)".
 set -u
 . "$(dirname "$0")/hh-lib.sh"
-agent=""; still=15; max=900; settle=8
+agent=""; still=15; max=900; settle=8; check=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --check) check=1; shift ;;   # hh-self-rotate, before it detaches: say what would refuse this rotation, rotate nothing
     --still) still="${2:-}"; shift 2 ;; --max) max="${2:-}"; shift 2 ;; --settle) settle="${2:-}"; shift 2 ;;
     -*) hh_die 64 "usage: hh-rotate <agent> [--still s] [--max s] [--settle s]" ;;
     *) [ -z "$agent" ] || hh_die 64 "usage: hh-rotate <agent> [--still s] [--max s] [--settle s]"; agent="$1"; shift ;;
@@ -39,6 +40,7 @@ verify() {
   echo "$HH_PREFIX: the pane $pane is not the one recorded for $agent (or its Claude is gone); nothing was typed" >&2; return 1
 }
 verify || exit 6
+[ "$check" = 0 ] || exit 0
 lock="$STATE/team/$agent/rotate.lock"
 [ "${HH_ROTATE_HANDED:-}" = 1 ] || hh_rotate_lock "$ROOT" "$agent"   # hh-self-rotate took it and handed it over
 unset HH_ROTATE_HANDED
