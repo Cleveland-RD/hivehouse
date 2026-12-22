@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stop hook. A session hivehouse registered (an agent, or the --self orchestrator) or the hub (hh-hub self recorded it) that has reached the
-# plugin's rotation level is told, once for each crossing of it, to update its handoff and rotate: an orchestrator runs hh-self-rotate, an
+# plugin's rotation level is told to update its handoff and rotate, at the crossing, again every ten points on, and again after a rotation that failed: an orchestrator runs hh-self-rotate, an
 # agent says ROTATE READY to its orchestrator, the hub runs hh-hub rotate. The level is read by hh-context, or for the hub by hh_hub_level
 # (what hh-hub context prints), the same reading everything else uses. The hub has no registry file: it is proven from hub.json (the Claude
 # above the hook is the recorded process, in the recorded pane and tmux server, and the hook input's session is the hub's own). Silent and harmless anywhere else: every path exits 0,
@@ -44,7 +44,11 @@ fi
 # below the limit: the session is told, once, like any other crossing
 unknown=0; case "$v" in *"(window unknown)"*) unknown=1 ;; esac
 if [ "$unknown" = 0 ] && [ "$level" -lt "$at" ]; then rm -f "$marker"; exit 0; fi   # below the level again: the next crossing is told
-[ "$(hh_json_get "$marker" .session_id)" != "$sid" ] || exit 0   # this crossing was told already
+# asked already: again only ten points on (a level past the window has no percent to count). A failed rotation removes the marker.
+if [ "$(hh_json_get "$marker" .session_id)" = "$sid" ]; then
+  asked=$(hh_json_get "$marker" .level)
+  [ "$unknown" = 0 ] && hh_is_number "$asked" && [ "$level" -ge $((asked + 10)) ] || exit 0
+fi
 [ -z "$(git -C "$proj" ls-files -- "$state" 2>/dev/null)" ] || exit 0
 jq -nc --arg s "$sid" --arg at "$(hh_now)" --argjson l "$level" '{session_id:$s, level:$l, at:$at}' > "$marker.tmp$$" 2>/dev/null && mv "$marker.tmp$$" "$marker" || { rm -f "$marker.tmp$$"; exit 0; }
 if [ "$unknown" = 1 ]; then where="Your context holds ${level} tokens, past the window hivehouse can measure (window unknown), so it counts as at or above the rotation level (${at}%)."
@@ -53,6 +57,10 @@ else
   case "$v" in *"(window assumed "*) w=${v#*"(window assumed "}; where="$where of a recorded ${w%)}-token window" ;; esac   # a guess never gets here
   where="$where, at or above the rotation level (${at}%)."
 fi
+# the last rotation of this session, when it failed (hh-rotate, hh-hub rotate log it): the ask says why
+if [ "$mode" = hub ]; then last=$(grep -E ' (rotated|FAILED) ' "$dir/rotate.log" 2>/dev/null | tail -1)
+else last=$(grep -E " (rotated|FAILED) $HK_AGENT( |\$)" "$proj/$state/rotate.log" 2>/dev/null | tail -1); fi
+case "$last" in *" FAILED "*) why=${last#* FAILED }; where="$where Your last rotation failed: ${why#* }." ;; esac
 if [ "$mode" = hub ]; then
   reason="$where Finish or park the task in hand, update the START HERE block of $HH_HUB_DIR/memory/hub-handoff.md, and run hh-hub rotate as the last act of this turn. Never in the middle of a message to the owner."
 elif [ -n "$(hh_self_entry "$HK_PROJECT" | jq -r --arg a "$HK_AGENT" 'select(.name == $a) | .name' 2>/dev/null)" ]; then

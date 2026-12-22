@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The Stop hook asks again.** After ten more points of context since its last ask, and after a failed rotation, naming why.
 - **A `/clear` that lands late, or by hand while a rotation waits, still gets the pickup line, once.** The SessionStart hook gives it after a clear when the last rotation of that session failed, or one is waiting that has not typed its own `/clear`. A clear nobody asked a rotation for gets nothing.
 - **One rotation of an agent is pending at a time, and a session already cleared is not cleared again.** A second `hh-rotate` or `hh-self-rotate` for the same agent exits 4. A rotation whose session was cleared while it waited types nothing and exits 10 (`hh-hub rotate` too).
 - **A rotation is confirmed before it is logged as one.** `hh-rotate` and `hh-hub rotate` wait for Claude Code's session record to show a new session after `/clear`, type the pickup line only then, and look for it in the new session's transcript. Otherwise the log says `FAILED`: exit 8 when the clear did not take effect (nothing typed), exit 9 when the line was typed once and is not seen. Where no session record can be read, the rotation runs as before and is logged `(unconfirmed)`. `hh-hub context` tells a failed rotation even before the new session has a level.
