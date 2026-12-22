@@ -76,3 +76,4 @@ if [ "$HH_ROTATE_UNCONFIRMED" = 1 ]; then
   note "rotated $agent $before -> $(level) (unconfirmed)"
   echo "$HH_PREFIX: $agent's rotation is unconfirmed: Claude Code's record of its session cannot be read" >&2
 else note "rotated $agent $before -> $(level)"; fi
+[ "$(hh_self_entry "$ROOT" | jq -r '.name // empty' 2>/dev/null)" = "$agent" ] || echo "$agent is rotated and waits for its GO: send it now"

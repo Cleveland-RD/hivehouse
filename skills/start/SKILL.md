@@ -167,7 +167,7 @@ assumed N)" was read against a guessed window, not Claude Code's own; say so whe
 unknown)" has no percent: the tokens exceed the guess, so judge it by the tokens and your own window. At or above
 `${user_config.rotate_at_percent}`% the agent updates its START HERE block, says "done", and you run
 `hh-rotate <agent>`. It waits for the pane to be idle, clears, sends the pickup line and logs the levels; only exit 0 is
-a rotation (any other says why on stderr and in `.hivehouse/rotate.log`, and the handoff skill lists the codes). Rotate
+a rotation, and the agent then waits for your GO: send it in the same turn (any other says why on stderr and in `.hivehouse/rotate.log`, and the handoff skill lists the codes). Rotate
 yourself last with `hh-self-rotate orchestrator` as your final act of that turn, after updating your own
 handoff. Never rotate an agent that is mid-task without its "done".
 
