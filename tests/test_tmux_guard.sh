@@ -74,7 +74,7 @@ reaches "relative, from a folder inside the run folder" from "$T_TMP/sub" "$SHIM
 
 echo "-- any other server"
 refused "the default server" env -u TMUX -u TMUX_TMPDIR "$SHIM" list-sessions
-refused "TMUX set to nothing, the default server" env TMUX= -u TMUX_TMPDIR "$SHIM" list-sessions
+refused "TMUX set to nothing, the default server" env -u TMUX_TMPDIR TMUX= "$SHIM" list-sessions
 refused "a TMUX_TMPDIR set to nothing" env -u TMUX TMUX_TMPDIR= "$SHIM" list-sessions
 refused "a TMUX_TMPDIR that does not exist (tmux would fall back to /tmp)" env -u TMUX TMUX_TMPDIR="$T_TMP/missing" "$SHIM" list-sessions
 refused "a TMUX_TMPDIR outside the run folder" env -u TMUX TMUX_TMPDIR="$OUT" "$SHIM" list-sessions
