@@ -54,7 +54,7 @@ t_exit() {  # the one EXIT handler. It calls exit only to turn a success into a 
   [ -z "$T_EXIT_CMD" ] || eval "$T_EXIT_CMD"
   t_teardown
   if [ -s "$T_STRAY" ]; then
-    T_REFUSED=1; echo "tests: a tmux call with no run folder was refused:" >&2; cat "$T_STRAY" >&2
+    T_REFUSED=1; echo "tests: refused tmux calls:" >&2; cat "$T_STRAY" >&2
   fi
   rm -f "$T_STRAY"
   [ "$s" != 0 ] || [ -z "$T_REFUSED" ] || exit 1
@@ -247,6 +247,8 @@ t_teardown() {  # idempotent: called by the trap and by tests that end explicitl
   [ ! -S "$T_TMP/tmux-$UID/default" ] || "$T_REAL_TMUX" -S "$T_TMP/tmux-$UID/default" kill-server 2>/dev/null || true
   if [ -s "$T_TMP/tmux.refused" ]; then
     T_REFUSED=1; echo "tests: a tmux call outside the run folder was refused:" >&2; cat "$T_TMP/tmux.refused" >&2
+    # in a subshell the flag dies with it and the note goes with the folder: keep the note where the test's own exit reads it
+    [ "$BASH_SUBSHELL" = 0 ] || cat "$T_TMP/tmux.refused" >> "$T_STRAY"
   fi
   t_remove_dirs "$T_TMP"
   rm -rf -- "${T_TMP:?}"; T_TMP=""
