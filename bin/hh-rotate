@@ -68,7 +68,7 @@ case "$rc" in
      echo "$HH_PREFIX: $agent was cleared but its pane did not go idle; the pickup line was not sent" >&2; exit 1 ;;
   8) failed "the /clear did not take effect within ${max}s; no pickup line was typed"; exit 8 ;;
   9) failed "pickup not received: the line was typed once and the fresh session does not show it"; exit 9 ;;
-  10) note "not-rotated $agent: cleared since it was asked for (nothing sent)"
+  10) note "not-rotated $agent cleared since it was asked for (nothing sent)"
       echo "$HH_PREFIX: $agent's session was cleared since this rotation was asked for; nothing was typed" >&2; exit 10 ;;
   *) note "not-idle $agent (nothing sent)"; echo "$HH_PREFIX: $agent's pane never went idle within ${max}s; nothing was sent" >&2; exit 1 ;;
 esac

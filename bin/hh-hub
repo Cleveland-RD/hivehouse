@@ -730,7 +730,7 @@ rotate)
     9) failed "pickup not received: the line was typed once and the fresh session does not show it"; exit 9 ;;
     5) note "dialog $hubn (nothing sent)"; echo "$HH_PREFIX: a dialog is waiting in the hub's pane; nothing was typed" >&2; exit 5 ;;
     6) exit 6 ;;
-    10) note "not-rotated $hubn: cleared since it was asked for (nothing sent)"
+    10) note "not-rotated $hubn cleared since it was asked for (nothing sent)"
         echo "$HH_PREFIX: the hub's session was cleared since this rotation was asked for; nothing was typed" >&2; exit 10 ;;
     7) note "cleared-but-not-idle $hubn (pickup line not sent)"; echo "$HH_PREFIX: the hub was cleared but its pane did not go idle; the pickup line was not sent" >&2; exit 1 ;;
     *) note "not-idle $hubn (nothing sent)"; echo "$HH_PREFIX: the hub's pane never went idle within ${max}s; nothing was sent" >&2; exit 1 ;;
