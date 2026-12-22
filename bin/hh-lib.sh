@@ -512,6 +512,14 @@ wait_idle() {
   return 1
 }
 
+# One rotation of an agent at a time: a second would wait for the same idle pane and type /clear into the session the first had just
+# restarted. The lock is team/<agent>/rotate.lock; the caller releases it (hh_lock_release) as its rotation ends.
+hh_rotate_lock() {  # hh_rotate_lock <project root> <agent>: taken for this process, else logs it and exits 4
+  local l="$1/$HH_STATE_DIR/team/$2/rotate.lock"
+  hh_lock_try "$l" "$(hh_holder_json $$)" && return 0
+  printf '%s pending %s (nothing sent)\n' "$(hh_now)" "$2" >> "$1/$HH_STATE_DIR/rotate.log"
+  hh_die 4 "a rotation of $2 is already pending (process $(hh_json_get "$l/holder.json" .pid)): nothing was started"
+}
 # Did the line reach session <id>? Its transcript holds it as, or inside, a user entry. A typed slash command is recorded with its
 # arguments apart from its name, so the arguments are what is looked for.
 hh_pickup_seen() {  # hh_pickup_seen <session id> <typed line>
@@ -532,16 +540,19 @@ hh_pickup_seen() {  # hh_pickup_seen <session id> <typed line>
 # <verify cmd> returns 0 while the pane is still the recorded one (it says so itself when not); <pickup cmd> prints the line to send,
 # asked after the clear. Returns 0 rotated; 1 never idle (nothing sent); 5 a dialog (nothing sent); 6 not the recorded pane (nothing
 # sent); 7 cleared but never idle again (pickup line not sent); 8 the /clear did not take effect (pickup line not sent); 9 the pickup
-# line was typed, once, and the new session does not show it.
+# line was typed, once, and the new session does not show it; 10 the session was cleared since the rotation was asked for (nothing sent).
 HH_ROTATE_UNCONFIRMED=0
 hh_rotate_pane() {
   local pane="$1" sock="$2" still="$3" max="$4" settle="$5" verify="$6" pickup="$7" cpid="$8" rc seen new="" line i
   HH_ROTATE_UNCONFIRMED=0
+  seen=$(hh_session_record "$cpid" .sessionId)   # the session the rotation was asked for
+  [ -n "$seen" ] || HH_ROTATE_UNCONFIRMED=1
   wait_idle "$pane" "$still" "$max" "$sock"; rc=$?
   case "$rc" in 0) ;; 3) return 5 ;; *) return 1 ;; esac
   "$verify" || return 6
-  seen=$(hh_session_record "$cpid" .sessionId)
-  [ -n "$seen" ] || HH_ROTATE_UNCONFIRMED=1
+  # cleared by hand, or by an earlier rotation's late /clear, while this one waited: that session has been cleared already
+  new=$(hh_session_record "$cpid" .sessionId)
+  [ -z "$seen" ] || [ -z "$new" ] || [ "$new" = "$seen" ] || return 10
   hh_tmux_on "$sock" send-keys -t "$pane" -l '/clear'; hh_tmux_on "$sock" send-keys -t "$pane" Enter
   sleep "$settle"
   # the UI left /clear on the input line (the last non-blank line of the pane is the footer): clear it and type it again, once

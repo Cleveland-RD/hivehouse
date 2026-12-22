@@ -3,7 +3,8 @@
 # hh-rotate <agent> [--still 15] [--max 900] [--settle 8]
 # Exit: 0 rotated, 1 the pane never went idle (nothing sent), 2 no such agent or project, or its pane is gone, 3 .hivehouse tracked,
 # 5 a dialog needs a person (nothing typed), 6 the pane is no longer the agent that was recorded (nothing typed), 8 the /clear did not take
-# effect (no pickup line typed), 9 the pickup line was typed once and the fresh session does not show it, 64 usage. Every outcome but a
+# effect (no pickup line typed), 9 the pickup line was typed once and the fresh session does not show it, 64 usage, 4 a rotation of this agent is
+# already pending, 10 its session was cleared since this one was asked for (nothing sent). Every outcome but a
 # rotation is logged to .hivehouse/rotate.log, 8 and 9 as "FAILED <agent> <why>"; a rotation nothing could confirm says "(unconfirmed)".
 set -u
 . "$(dirname "$0")/hh-lib.sh"
@@ -38,6 +39,10 @@ verify() {
   echo "$HH_PREFIX: the pane $pane is not the one recorded for $agent (or its Claude is gone); nothing was typed" >&2; return 1
 }
 verify || exit 6
+lock="$STATE/team/$agent/rotate.lock"
+[ "${HH_ROTATE_HANDED:-}" = 1 ] || hh_rotate_lock "$ROOT" "$agent"   # hh-self-rotate took it and handed it over
+unset HH_ROTATE_HANDED
+trap 'hh_lock_release "$lock" $$' EXIT
 level() {  # "50%", or "50% (window assumed 1000000)" when hh-context had to guess the window
   local v; v=$("$(dirname "$0")/hh-context" "$agent" 2>/dev/null) || { echo '?'; return; }
   case "$v" in *"(window unknown)") echo "$v"; return ;; esac   # "1500000 tokens (window unknown)" is no percent
@@ -61,6 +66,8 @@ case "$rc" in
      echo "$HH_PREFIX: $agent was cleared but its pane did not go idle; the pickup line was not sent" >&2; exit 1 ;;
   8) failed "the /clear did not take effect within ${max}s; no pickup line was typed"; exit 8 ;;
   9) failed "pickup not received: the line was typed once and the fresh session does not show it"; exit 9 ;;
+  10) note "not-rotated $agent: cleared since it was asked for (nothing sent)"
+      echo "$HH_PREFIX: $agent's session was cleared since this rotation was asked for; nothing was typed" >&2; exit 10 ;;
   *) note "not-idle $agent (nothing sent)"; echo "$HH_PREFIX: $agent's pane never went idle within ${max}s; nothing was sent" >&2; exit 1 ;;
 esac
 if [ "$HH_ROTATE_UNCONFIRMED" = 1 ]; then
