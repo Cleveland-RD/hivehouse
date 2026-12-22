@@ -2,12 +2,13 @@
 # hh-test-tmux-guard: the tmux every test finds first. It works out which server a call would reach, the way tmux itself
 # does (-S, else -L, else $TMUX, else the default under $TMUX_TMPDIR), and runs the real tmux ($T_REAL_TMUX) only when
 # that socket is inside the run folder ($T_RUN_DIR, set by t_setup). Any other call is refused and noted in the run
-# folder, so that the test fails: live sessions run on this machine's own tmux server.
+# folder, or with no run folder in $T_STRAY, so that the test fails: live sessions run on this machine's own tmux server.
 set -u
 call="$*"; root=""
 refuse() {
   echo "tmux guard: refused: $1 (tmux $call)" >&2
-  [ -z "$root" ] || printf 'tmux %s: %s\n' "$call" "$1" >> "$root/tmux.refused"
+  if [ -n "$root" ]; then note="$root/tmux.refused"; else note=${T_STRAY:-}; fi
+  [ -z "$note" ] || printf 'tmux %s: %s\n' "$call" "$1" >> "$note"
   exit 97
 }
 real=${T_REAL_TMUX:-}

@@ -26,7 +26,40 @@ t_find_tmux() {  # prints the first tmux on PATH that is not the guard
 }
 [ -n "${T_REAL_TMUX:-}" ] && [ -x "$T_REAL_TMUX" ] || T_REAL_TMUX=$(t_find_tmux) || T_REAL_TMUX=""
 export T_REAL_TMUX
-T_REFUSED=""   # set by a teardown that finds refused tmux calls: t_done fails the test
+# A refused call fails the test file however it ends. t_setup's run folder holds the note of it; a call made with no run
+# folder (before t_setup, after t_teardown, in a file that never calls t_setup) is noted in T_STRAY. An outer run's folder
+# is not this file's.
+unset T_RUN_DIR
+export T_STRAY="${TMPDIR:-/tmp}/hhstray.$$.$RANDOM$RANDOM"
+T_REFUSED=""   # set when a refused call is found
+T_EXIT_CMD=""  # what the test file itself asked to run at exit
+# A file's own `trap ... EXIT` would replace the handler that looks for refused calls, so it is kept and run by that handler.
+# A subshell's trap is its own and goes to the shell's trap.
+trap() {
+  [ "${1:-}" != -- ] || shift
+  if [ "$BASH_SUBSHELL" != 0 ]; then builtin trap "$@"; return; fi
+  if [ $# -eq 1 ]; then case "$1" in EXIT|0) T_EXIT_CMD=""; return 0 ;; esac; fi
+  if [ $# -lt 2 ]; then builtin trap "$@"; return; fi
+  case "$1" in -?*) builtin trap "$@"; return ;; esac
+  local a="$1" s; shift
+  for s in "$@"; do
+    case "$s" in
+      EXIT|0) if [ "$a" = - ]; then T_EXIT_CMD=""; else T_EXIT_CMD=$a; fi ;;
+      *) builtin trap "$a" "$s" ;;
+    esac
+  done
+}
+t_exit() {  # the one EXIT handler. It calls exit only to turn a success into a failure: any other status is left as it is
+  local s=$?
+  [ -z "$T_EXIT_CMD" ] || eval "$T_EXIT_CMD"
+  t_teardown
+  if [ -s "$T_STRAY" ]; then
+    T_REFUSED=1; echo "tests: a tmux call with no run folder was refused:" >&2; cat "$T_STRAY" >&2
+  fi
+  rm -f "$T_STRAY"
+  [ "$s" != 0 ] || [ -z "$T_REFUSED" ] || exit 1
+}
+builtin trap t_exit EXIT
 # The names, stated here for every test and spelled in no other test (tests/test_names.sh holds it to that). They are written out,
 # not read from bin/, so that a name changed there alone fails the tests. The plugin's name is read from plugin.json, the one
 # place it lives.
@@ -154,7 +187,7 @@ t_allowlist_env() {
   local v
   for v in $(compgen -e); do
     case "$v" in
-      HOME|PATH|USER|LOGNAME|SHELL|TERM|TMPDIR|TZ|LANG|LC_*|PWD|OLDPWD|SHLVL|_|HH_CLEANUP_TEST|T_REAL_TMUX) ;;
+      HOME|PATH|USER|LOGNAME|SHELL|TERM|TMPDIR|TZ|LANG|LC_*|PWD|OLDPWD|SHLVL|_|HH_CLEANUP_TEST|T_REAL_TMUX|T_STRAY) ;;
       *) unset "$v" ;;
     esac
   done
@@ -183,7 +216,7 @@ t_prove_tmux() {
   exit 2
 }
 t_setup() {
-  local base; T_TMP=""; T_REFUSED=""
+  local base; T_TMP=""
   t_allowlist_env
   # the run folder is made under a TMPDIR that exists and holds it, and is checked to be exactly that: a failed mktemp must never leave T_TMP
   # as the current folder, which the teardown would then remove
@@ -201,7 +234,6 @@ t_setup() {
   # Claude Code's settings are the run's own, never the machine's: the user's, through CLAUDE_CONFIG_DIR, and managed
   export CLAUDE_CONFIG_DIR="$T_TMP/claude-config" HH_MANAGED_SETTINGS="$T_TMP/managed-settings.json"; mkdir -p "$CLAUDE_CONFIG_DIR"
   export HH_SLOT_LOCAL=1   # no test meets the machine's real slot folder
-  trap t_teardown EXIT
   trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP   # exit runs the EXIT trap, so a signal tears down too
   t_prove_tmux
 }
@@ -310,4 +342,4 @@ bad()  { printf '  FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
 assert_eq()       { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: expected [$3] got [$2]"; fi; }
 assert_contains() { case "$2" in *"$3"*) ok "$1";; *) bad "$1: [$2] lacks [$3]";; esac; }
 assert_status()   { if [ "$2" -eq "$3" ]; then ok "$1"; else bad "$1: exit $2, expected $3"; fi; }
-t_done() { t_teardown; [ "$FAILS" -eq 0 ] && [ -z "$T_REFUSED" ] || exit 1; }
+t_done() { t_teardown; [ "$FAILS" -eq 0 ] || exit 1; }
