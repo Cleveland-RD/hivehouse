@@ -154,6 +154,7 @@ ends "no refused call, an own trap taken back" 0 "trap 'echo own-trap-ran' EXIT"
 case "$ENDS_OUT" in *own-trap-ran*) bad "a trap that was taken back ran" ;; *) ok "...which does not run" ;; esac
 ends "no refused call, an EXIT trap set in a subshell" 0 t_setup "( trap 'echo sub-trap-ran' EXIT; true )" true
 assert_contains "...which runs when the subshell ends" "$ENDS_OUT" "sub-trap-ran"
+ends "t_teardown in a subshell" 1 t_setup CALL "( t_teardown )" true
 
 echo "-- a harness that cannot prove the guard does not start"
 mkdir -p "$T_TMP/copy/tests"; cp "$HH_REPO_ROOT/tests/lib.sh" "$T_TMP/copy/tests/lib.sh"; t_plugin_beside "$T_TMP/copy/tests"   # no tests/bin beside it
@@ -167,7 +168,12 @@ n=$(calls); bash -c '. "$1"; t_setup; HH_TMUX_SOCKET=; t_teardown; ' _ "$HH_REPO
 assert_contains "teardown stops the run's own server, whatever the test left in the socket variable" "$(tail -n "+$((n + 1))" "$LOG")" "/tmux.sock kill-server"
 SW="$T_TMP/sw"; D="$SW/hhtest.stale1"; mkdir -p "$D"
 printf '99999999\tMon Jan  1 00:00:00 2001\n' > "$D/run.owner"
-perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or exit 1' "$D/tmux.sock"; assert_status "a stopped run's socket is made" $? 0
+mksock() { perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or exit 1' "$1"; }
+mksock "$D/tmux.sock"; assert_status "a stopped run's socket is made" $? 0
+mkdir -p "$D/tmux-$UID"; mksock "$D/tmux-$UID/default"; assert_status "...and one of its default server" $? 0
 n=$(calls); ( TMPDIR="$SW" t_sweep_stale ) >/dev/null 2>&1
 assert_contains "the sweep still stops a stopped run's server" "$(tail -n "+$((n + 1))" "$LOG")" "-S $D/tmux.sock kill-server"
+assert_contains "...and its default server" "$(tail -n "+$((n + 1))" "$LOG")" "-S $D/tmux-$UID/default kill-server"
+n=$(calls); bash -c '. "$1"; t_setup; mkdir -p "$TMUX_TMPDIR/tmux-$UID"; perl -MIO::Socket::UNIX -e "IO::Socket::UNIX->new(Local => \$ARGV[0], Listen => 1) or exit 1" "$TMUX_TMPDIR/tmux-$UID/default"; t_teardown' _ "$HH_REPO_ROOT/tests/lib.sh" >/dev/null 2>&1 </dev/null
+assert_contains "teardown stops the run's default server too" "$(tail -n "+$((n + 1))" "$LOG")" "/tmux-$UID/default kill-server"
 t_done
