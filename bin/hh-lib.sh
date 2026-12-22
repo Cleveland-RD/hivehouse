@@ -151,7 +151,7 @@ hh_custom_file() {
   uid=$(hh_real_uid) || return 2
   # the hub reads no custom/ file while the owner is away: an away agent can write one, and the hub would follow it (rules, pickup line, handoff template)
   if hh_hub_root_here && hh_away_for_hub "$HH_HUB_ROOT_HERE"; then
-    levels=""; echo "$HH_PREFIX: the owner is away, so the hub reads the plugin's own $rel and no custom file" >&2
+    levels=""; echo "$HH_PREFIX: $(hh_away_words), so the hub reads the plugin's own $rel and no custom file" >&2
   fi
   for level in $levels; do
     if [ "$level" = project ]; then root=$(hh_project_root 2>/dev/null) || continue; base="$root/$HH_STATE_DIR/$HH_CUSTOM_DIR"
@@ -853,7 +853,7 @@ hub_pickup_line() {  # hub_pickup_line <hub root> <hub name>
   pl=$(hh_plugin_name) || return 1
   own="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/rules/hub-pickup.md"
   if hh_away_for_hub "$1"; then
-    f=$own; echo "$HH_PREFIX: the owner is away: custom/ is not read for the hub's pickup line; the plugin's own is used" >&2
+    f=$own; echo "$HH_PREFIX: $(hh_away_words): custom/ is not read for the hub's pickup line; the plugin's own is used" >&2
   else f=$(hh_custom_file rules/hub-pickup.md 2>/dev/null) || f=$own; fi
   text=$(cat "$f" 2>/dev/null)
   case "$text" in ''|*[[:cntrl:]]*) echo "$HH_PREFIX: ignoring $f: the pickup line is one line of plain text" >&2; text=$(cat "$own") ;; esac
@@ -1389,6 +1389,12 @@ hh_away_for_hub() {
   if hh_delegate_mine; then [ "$HH_DG_HUB" = "$hub" ]; return; fi   # hh_delegate_mine is the one reader of the file (it sets HH_DR_ABSENT and HH_DR_HUB)
   [ "${HH_DR_ABSENT:-}" != 1 ] || return 1
   [ -z "${HH_DR_HUB:-}" ] || [ "$(cd "$HH_DR_HUB" 2>/dev/null && pwd -P)" = "$hub" ]
+}
+# What to say after hh_away_for_hub said yes: a refused file counts as away (by design), and then the message says the file is there,
+# why it is refused and what removes it, never that the owner is away.
+hh_away_words() {
+  if [ -n "${HH_DG_HUB:-}" ]; then echo "the owner is away"
+  else echo "a delegate file is there but refused (${HH_DELEGATE_WHY:-unreadable}), which counts as away until the owner removes it (hh-hub back prints how)"; fi
 }
 # hh_env_has <pid> <NAME=value>: 0 the process was launched with it; 1 its environment is visible and lacks it; 2 no
 # environment is visible at all (the caller says so and does not pretend to have checked). Linux reads /proc/<pid>/environ,

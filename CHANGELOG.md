@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A refused delegate file is named as that.** It still counts as away, but the messages about `custom/` say the file is there, why it is refused and that `hh-hub back` prints how to remove it, not that the owner is away.
 - **A refused rotation is told to whoever asked.** `hh-self-rotate` and `hh-hub rotate` check the recorded pane and process before they detach: exit 6, printed and logged, instead of a line in `rotate.out` that nobody reads.
 - **The Stop hook asks again.** After ten more points of context since its last ask, and after a failed rotation, naming why.
 - **A `/clear` that lands late, or by hand while a rotation waits, still gets the pickup line, once.** The SessionStart hook gives it after a clear when the last rotation of that session failed, or one is waiting that has not typed its own `/clear`. A clear nobody asked a rotation for gets nothing.
