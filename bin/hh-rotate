@@ -40,7 +40,7 @@ verify() {
   echo "$HH_PREFIX: the pane $pane is not the one recorded for $agent (or its Claude is gone); nothing was typed" >&2; return 1
 }
 verify || exit 6
-[ "$check" = 0 ] || exit 0
+[ "$check" = 0 ] || { printf '%s\n' "$agent"; exit 0; }
 lock="$STATE/team/$agent/rotate.lock"
 [ "${HH_ROTATE_HANDED:-}" = 1 ] || hh_rotate_lock "$ROOT" "$agent"   # hh-self-rotate took it and handed it over
 unset HH_ROTATE_HANDED

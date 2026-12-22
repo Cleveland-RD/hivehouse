@@ -46,5 +46,13 @@ out=$(cd "$H" && env -u HH_PROJECT bash "$T_TMP/cl/claude" "$H" "$P" 2>/dev/null
 assert_contains "the owner's own pickup line" "$out" "CUSTOM-PICKUP hub"
 assert_contains "the failed rotation is no longer the last word" "$(tail -1 "$P/rotate.log")" "rotated hub"
 
+echo "-- options before the agent's name"
+r=$(t_repo proj); cd "$r" || exit 2; echo role > "$T_TMP/impl.md"; echo rules > "$T_TMP/RULES.md"
+env -u HIVEHOUSE_HOME tmux -S "$HH_TMUX_SOCKET" new-session -d -s keep 'sleep 600'
+hh-spawn --agent a --role "$T_TMP/impl.md" --rules "$T_TMP/RULES.md" --model sonnet --effort medium --mode auto --still 2 --max-wait 8 >/dev/null 2>&1
+hh-self-rotate --still 8 --settle 1 --max 3 a >/dev/null 2>&1; assert_status "accepted" $? 0
+[ -d "$T_STATE/team/a/rotate.lock" ] && ok "...the agent is the one locked" || bad "the lock is not the agent's"
+hh-rotate a --still 2 --settle 1 --max 3 >/dev/null 2>&1; assert_status "...so a second rotation of it is refused" $? 4
+i=0; while [ -d "$T_STATE/team/a/rotate.lock" ] && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
 cd "$HH_REPO_ROOT" || exit 2
 t_done
