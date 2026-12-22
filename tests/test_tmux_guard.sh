@@ -2,15 +2,32 @@
 # No test reaches a tmux server but the run's own: tests/bin/tmux stands in front of the real tmux, works out which socket a
 # call would use (-S, -L, $TMUX, or the default under $TMUX_TMPDIR) and refuses one outside the run folder, and t_setup
 # proves that guard is in front before a test goes on. Every call here ends in a fake tmux that only records it: the fake
-# stands behind tests/bin on PATH and in T_REAL_TMUX, so no line of this test can reach a real server.
+# stands behind tests/bin on PATH and in T_REAL_TMUX, and a recorded call proves it before any case aims outside the run
+# folder. Those cases only list sessions, so that a guard with a hole in it, or one broken on purpose, can harm no server.
+# The guard cannot see a call that does not go through it: a pane's shell that rebuilds PATH, or a tool that puts another
+# folder before tests/bin (hh-remote-sync's start-agent puts the Homebrew folder first). HH_TMUX_SOCKET and TMUX_TMPDIR,
+# both inside the run folder, are all that hold those.
 . "$(dirname "$0")/lib.sh"
-FAKE=$(mktemp -d "${TMPDIR:-/tmp}/hmfake.XXXXXX") && FAKE=$(cd "$FAKE" && pwd -P) || { echo "test_tmux_guard: cannot make a scratch folder" >&2; exit 2; }
-trap 'rm -rf "${FAKE:?}"' EXIT
+# A short scratch folder of this test's own holds its TMPDIR: t_setup sweeps stopped runs with the fake tmux, which would
+# delete another run's folder and leave its server running. TMPDIR is a folder inside the scratch folder and is put back
+# before the delete, so what is deleted is never the temporary folder in use.
+START_TMPDIR=${TMPDIR-}
+TMP_ROOT=$(cd /tmp && pwd -P)
+FAKE=$(mktemp -d /tmp/hmfake.XXXXXX) && FAKE=$(cd "$FAKE" && pwd -P) || { echo "test_tmux_guard: cannot make a scratch folder under /tmp" >&2; exit 2; }
+remove_fake() {  # only a real folder of the shape mktemp gave, directly under /tmp
+  if [ -n "$START_TMPDIR" ]; then export TMPDIR="$START_TMPDIR"; else unset TMPDIR; fi
+  case "${FAKE##*/}" in hmfake.??????) [ "${FAKE%/*}" = "$TMP_ROOT" ] && [ -d "$FAKE" ] && [ ! -L "$FAKE" ] ;; *) false ;; esac \
+    || { echo "test_tmux_guard: not removing $FAKE: it is not the scratch folder this test made" >&2; return 0; }
+  rm -rf -- "${FAKE:?}"
+}
+trap remove_fake EXIT
+mkdir "$FAKE/t" || exit 2
 LOG="$FAKE/calls"; : > "$LOG"
 printf '#!/bin/sh\nprintf "%%s | TMUX_TMPDIR=%%s\\n" "$*" "${TMUX_TMPDIR:-}" >> "%s"\n' "$LOG" > "$FAKE/tmux"; chmod +x "$FAKE/tmux"
-export PATH="$HH_REPO_ROOT/tests/bin:$FAKE:$PATH" T_REAL_TMUX="$FAKE/tmux"
+export PATH="$HH_REPO_ROOT/tests/bin:$FAKE:$PATH" TMPDIR="$FAKE/t"
 t_setup
-trap 't_teardown; rm -rf "${FAKE:?}"' EXIT
+trap 't_teardown; remove_fake' EXIT
+export T_REAL_TMUX="$FAKE/tmux"   # after t_setup, which unsets what it does not know
 SHIM="$HH_REPO_ROOT/tests/bin/tmux"
 mkdir -p "$T_TMP/sub" "$T_TMP/deftmp"
 OUT=$(t_outside_tmp)   # a real folder that is not the run's
@@ -30,6 +47,9 @@ refused() {  # refused <what> <command>...: the guard says no, the call fails an
   assert_eq "...and never reaches tmux" "$(calls)" "$n"
 }
 
+tmux -S "$HH_TMUX_SOCKET" list-sessions >/dev/null 2>&1
+case "$(last)" in "-S $HH_TMUX_SOCKET list-sessions |"*) ;; *) echo "test_tmux_guard: the fake tmux is not behind the guard; nothing else was run" >&2; exit 2 ;; esac
+
 echo "-- t_setup"
 assert_eq "the guard is the tmux a test finds" "$(command -v tmux)" "$SHIM"
 case "${TMUX_TMPDIR:-}" in "$T_TMP"|"$T_TMP"/*) ok "tmux's default server is inside the run folder" ;; *) bad "TMUX_TMPDIR is [${TMUX_TMPDIR:-}]" ;; esac
@@ -47,26 +67,38 @@ reaches "-S in the run folder wins over a TMUX outside it, as in tmux" env TMUX=
 reaches "a -S after the tmux command is that command's own" "$SHIM" -S "$HH_TMUX_SOCKET" capture-pane -p -S -
 reaches "asking the version needs no server" env -u T_RUN_DIR -u TMUX_TMPDIR "$SHIM" -V
 
+echo "-- a relative socket is taken from the folder of the call, as tmux takes it"
+mkdir -p "$T_TMP/sub/rel" "$OUT/rel"
+from() { local d="$1"; shift; (cd "$d" && "$@"); }
+reaches "relative, from a folder inside the run folder" from "$T_TMP/sub" "$SHIM" -S rel/s list-sessions
+
 echo "-- any other server"
-refused "the default server" env -u TMUX -u TMUX_TMPDIR "$SHIM" kill-server
-refused "a TMUX_TMPDIR set to nothing" env -u TMUX TMUX_TMPDIR= "$SHIM" kill-server
-refused "a TMUX_TMPDIR that does not exist (tmux would fall back to /tmp)" env -u TMUX TMUX_TMPDIR="$T_TMP/missing" "$SHIM" kill-server
-refused "a TMUX_TMPDIR outside the run folder" env -u TMUX TMUX_TMPDIR="$OUT" "$SHIM" kill-server
-refused "a label outside the run folder" env -u TMUX_TMPDIR "$SHIM" -L other kill-server
-refused "a label that walks out" "$SHIM" -L "../../x" kill-server
-refused "TMUX naming a socket outside" env TMUX="$OUT/s,1,0" "$SHIM" kill-server
-refused "-S outside" "$SHIM" -S "$OUT/s" kill-server
-refused "-S outside, attached to its flag" "$SHIM" "-S$OUT/s" kill-server
-refused "-S outside, in a cluster of flags" "$SHIM" -uS "$OUT/s" kill-server
-refused "-S outside, after other options" "$SHIM" -f /dev/null -S "$OUT/s" kill-server
-refused "a second -S that leaves the run folder" "$SHIM" -S "$HH_TMUX_SOCKET" -S "$OUT/s" kill-server
-refused "-S with nothing, the empty socket variable" "$SHIM" -S "" kill-server
-refused "a relative socket" "$SHIM" -S s kill-server
-refused "a path that climbs out of the run folder" "$SHIM" -S "$T_TMP/../s" kill-server
-ln -s "$OUT" "$T_TMP/way-out"; refused "a linked folder that leads out" "$SHIM" -S "$T_TMP/way-out/s" kill-server
-ln -s "$OUT/s" "$T_TMP/linked.sock"; refused "a socket that is a link out" "$SHIM" -S "$T_TMP/linked.sock" kill-server
-refused "no run folder" env -u T_RUN_DIR "$SHIM" -S "$HH_TMUX_SOCKET" kill-server
-refused "a run folder that is no harness folder" env T_RUN_DIR=/ "$SHIM" -S "$OUT/s" kill-server
+refused "the default server" env -u TMUX -u TMUX_TMPDIR "$SHIM" list-sessions
+refused "TMUX set to nothing, the default server" env TMUX= -u TMUX_TMPDIR "$SHIM" list-sessions
+refused "a TMUX_TMPDIR set to nothing" env -u TMUX TMUX_TMPDIR= "$SHIM" list-sessions
+refused "a TMUX_TMPDIR that does not exist (tmux would fall back to /tmp)" env -u TMUX TMUX_TMPDIR="$T_TMP/missing" "$SHIM" list-sessions
+refused "a TMUX_TMPDIR outside the run folder" env -u TMUX TMUX_TMPDIR="$OUT" "$SHIM" list-sessions
+refused "a label outside the run folder" env -u TMUX_TMPDIR "$SHIM" -L other list-sessions
+refused "a label ignores TMUX, so one inside does not clear it" env TMUX="$HH_TMUX_SOCKET,1,0" TMUX_TMPDIR="$OUT" "$SHIM" -L other list-sessions
+refused "a label that walks out" "$SHIM" -L "../../x" list-sessions
+refused "TMUX naming a socket outside" env TMUX="$OUT/s,1,0" "$SHIM" list-sessions
+refused "-S outside" "$SHIM" -S "$OUT/s" list-sessions
+refused "-S outside, attached to its flag" "$SHIM" "-S$OUT/s" list-sessions
+refused "-S outside, in a cluster of flags" "$SHIM" -uS "$OUT/s" list-sessions
+refused "-S outside, after -f and its value" "$SHIM" -f /dev/null -S "$OUT/s" list-sessions
+refused "-S outside, after -T and its value" "$SHIM" -T RGB -S "$OUT/s" list-sessions
+refused "-S outside, after -c and its value" "$SHIM" -c true -S "$OUT/s" list-sessions
+refused "a second -S that leaves the run folder" "$SHIM" -S "$HH_TMUX_SOCKET" -S "$OUT/s" list-sessions
+refused "-S with nothing, the empty socket variable" "$SHIM" -S "" list-sessions
+refused "relative, from a folder outside the run folder" from "$OUT" "$SHIM" -S rel/s list-sessions
+refused "relative, climbing out of the run folder" from "$T_TMP" "$SHIM" -S ../s list-sessions
+refused "a path that climbs out of the run folder" "$SHIM" -S "$T_TMP/../s" list-sessions
+ln -s "$OUT" "$T_TMP/way-out"; refused "a linked folder that leads out" "$SHIM" -S "$T_TMP/way-out/s" list-sessions
+ln -s "$OUT/s" "$T_TMP/linked.sock"; refused "a socket that is a link out" "$SHIM" -S "$T_TMP/linked.sock" list-sessions
+refused "no run folder" env -u T_RUN_DIR "$SHIM" -S "$HH_TMUX_SOCKET" list-sessions
+refused "a run folder that is no harness folder" env T_RUN_DIR=/ "$SHIM" -S "$OUT/s" list-sessions
+refused "nor is another real folder one" env T_RUN_DIR="$OUT" "$SHIM" -S "$OUT/s" list-sessions
+refused "no tmux named behind the guard, which never goes looking for one" env -u T_REAL_TMUX "$SHIM" -S "$HH_TMUX_SOCKET" list-sessions
 assert_contains "a refusal is kept for the run" "$(cat "$T_TMP/tmux.refused" 2>/dev/null)" "$OUT/s"
 rm -f "$T_TMP/tmux.refused"   # the refusals above are this test's own
 
@@ -75,7 +107,7 @@ echo "-- the product's tmux calls, from a test"
 n=$(calls); HH_TMUX_SOCKET= hh_tmux list-sessions >/dev/null 2>&1
 assert_eq "with the socket variable empty, hh_tmux still runs" "$(calls)" "$((n + 1))"
 assert_contains "...on the run's own default server" "$(last)" "TMUX_TMPDIR=$T_TMP"
-no_tmpdir() { (unset TMUX_TMPDIR HH_TMUX_SOCKET; hh_tmux kill-server); }
+no_tmpdir() { (unset TMUX_TMPDIR HH_TMUX_SOCKET; hh_tmux list-sessions); }
 refused "with TMUX_TMPDIR lost as well" no_tmpdir
 rm -f "$T_TMP/tmux.refused"
 
