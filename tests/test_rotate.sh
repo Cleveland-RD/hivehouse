@@ -128,11 +128,12 @@ twin() {  # twin <socket> <pane id>: a server at that socket whose pane of that 
   op=$(tmux -S "$1" new-window -d -P -F '#{pane_id}' claude); sleep 1
   assert_eq "(the other server has a pane with the agent's id)" "$op" "$2"
 }
-typed_on() { tmux -S "$1" capture-pane -p -J -S - -t "$2" | grep -cE 'CLEARED|GOT:|/clear'; }
+typed_on() { tmux -S "$1" capture-pane -p -J -S - -t "$2" | grep -cE 'CLEARED|GOT:|/clear|You are '; }
 spawn far; fp=$(paneof far); OTHER="$T_TMP/other.sock"; twin "$OTHER" "$fp"
 nf=$(screen far | grep -c CLEARED)
 HH_TMUX_SOCKET="$OTHER" hh-rotate far --still 2 --settle 1 --max 20 >/dev/null 2>&1; assert_status "a caller on another server still rotates the agent" $? 0
 assert_eq "...on the agent's own server" "$(( $(screen far | grep -c CLEARED) - nf ))" "1"
+assert_contains "...with its pickup line" "$(screen far)" "GOT: You are proj-far. Read"
 assert_eq "...and nothing reached the other server's pane of the same id" "$(typed_on "$OTHER" "$fp")" "0"
 
 # a pane that is gone is told at once, though tmux answers for it (3.7b: exit 0, an empty id)
