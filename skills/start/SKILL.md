@@ -171,7 +171,8 @@ a rotation, and the agent then waits for your GO: send it in the same turn (any 
 yourself last with `hh-self-rotate orchestrator` as your final act of that turn, after updating your own
 handoff. Never rotate an agent that is mid-task without its "done".
 
-When the owner says to close you, end your agents and run `hh-spawn --close` for each, save your handoff, then run
+When the owner says to close you, end your agents and run `hh-spawn --close` for each, stop any background command you left running (a heartbeat
+included), save your handoff, then run
 `hh-self-close orchestrator` as your final act. It refuses, saying why, while anything is still owed, and it is not pre-approved: if
 auto mode refuses it, tell the owner or the hub to close you; do not type `/exit` another way.
 

@@ -74,7 +74,7 @@ hh_close_hub_tasks() {
   fi
   names=""
   case "$found" in ''|*$'\n'*) ;; *) names=$(hh_close_listed "$found" "$home") ;; esac
-  [ -n "$names" ] || { hh_close_no 4 "$why cannot be found, or is not the only one, or does not list this project; the hub closes it instead: run hh-hub close $(basename "$home") from the hub's folder"; return; }
+  [ -n "$names" ] || { hh_close_no 4 "$why cannot be found, or is not the only one, or does not list this project; the hub closes it instead: run hh-hub close $(basename "$home") from the hub's folder (the hub may know the project by another name: hh-hub status lists them)"; return; }
   hh_close_tasks "$found" "$names"
 }
 
@@ -95,7 +95,7 @@ hh_close_handoff() {  # hh_close_handoff <team root> <name>
 # status is 2 no such orchestrator, 4 something is owed or cannot be told, 6 the pane is not the recorded one. A rotate.lock this
 # process holds is its own.
 hh_close_check() {
-  local root="$1" name="$2" cpid home r a c l
+  local root="$1" name="$2" cpid home r a c l members
   HH_CLOSE_WHY=""
   [ -n "$(jq -r --arg a "$name" '.agents[]? | select(.name == $a) | .name' "$root/$HH_STATE_DIR/team.json" 2>/dev/null)" ] || { hh_close_no 2 "no agent named $name in this project's team"; return; }
   cpid=$(hh_close_field "$root" "$name" claude_pid)
@@ -103,14 +103,18 @@ hh_close_check() {
   hh_team_agent_is "$root" "$name" || { hh_close_no 6 "the pane is not the one recorded for $name (or its Claude is gone)"; return; }
   home=$(hh_close_home "$root") || { hh_close_no 4 "the project's folder cannot be read"; return; }
   while IFS= read -r r <&3; do
+    members=""
+    [ ! -e "$r/$HH_STATE_DIR/team.json" ] || members=$(jq -r '.agents[]? | [.name, .claude_pid // ""] | map(tostring) | join("\u001f")' "$r/$HH_STATE_DIR/team.json" 2>/dev/null) \
+      || { hh_close_no 4 "$r/$HH_STATE_DIR/team.json cannot be read, so whether an agent runs cannot be told"; return; }
     while IFS=$'\x1f' read -r a c <&4; do
+      [ -n "$a" ] || continue
       { [ "$r" = "$root" ] && [ "$a" = "$name" ]; } || [ "$c" = "$cpid" ] && continue
       hh_team_agent_is "$r" "$a"; case $? in
         0) hh_close_no 4 "$a is running: end the team's agents first"; return ;;
         1) ;;
         *) hh_close_no 4 "cannot tell whether $a is running"; return ;;
       esac
-    done 4< <(jq -r '.agents[]? | [.name, .claude_pid // ""] | map(tostring) | join("\u001f")' "$r/$HH_STATE_DIR/team.json" 2>/dev/null)
+    done 4<<< "$members"
     for l in "$r/$HH_STATE_DIR"/team/*/rotate.lock; do
       [ -d "$l" ] && ! hh_lock_stale "$l" && [ "$(hh_json_get "$l/holder.json" .pid)" != "$$" ] || continue
       a=${l%/rotate.lock}; hh_close_no 4 "a rotation of ${a##*/} is pending"; return
@@ -141,37 +145,38 @@ hh_close_start() {
 # The detached copy: wait for an idle, empty prompt, ask everything again, type /exit once, press Enter only when the prompt holds exactly
 # that, and see the recorded process end. After the Enter the pane is the owner's shell or gone, so nothing is ever typed again.
 hh_close_run() {  # hh_close_run <team root> <name> <still s> <max s> [<hub root> <project name>]
-  local root="$1" name="$2" still="$3" max="$4" record sock pane cpid cstarted text rc i
+  local root="$1" name="$2" still="$3" max="$4" record sock pane cpid cstarted seen rc i
   lock="$root/$HH_STATE_DIR/team/$name/rotate.lock"   # not local: the EXIT trap reads it
+  # only the copy hh_close_start handed the lock to goes on: run by anybody else this asks no caller check, so it types nothing
+  i=0
+  until [ "$(hh_json_get "$lock/holder.json" .pid)" = "$$" ]; do
+    [ "$i" -lt 25 ] || hh_die 4 "--detached is the close's own copy, started by hh-self-close or hh-hub close: nothing was typed"
+    sleep 0.2; i=$((i + 1))
+  done
   trap 'hh_lock_release "$lock" $$' EXIT
   note() { printf '%s %s\n' "$(hh_now)" "$*" >> "$root/$HH_STATE_DIR/close.log"; }
   failed() { note "FAILED $name $1"; exit 1; }
   record=$(hh_close_record "$root" "$name")
   sock=$(hh_close_field "$root" "$name" socket); pane=$(hh_close_field "$root" "$name" pane)
   cpid=$(hh_close_field "$root" "$name" claude_pid); cstarted=$(hh_close_field "$root" "$name" claude_started)
+  seen=$(hh_session_record "$cpid" .sessionId)   # the session the close was asked for
   unchanged() { [ "$(hh_close_record "$root" "$name")" = "$record" ] && hh_team_agent_is "$root" "$name"; }
   gone="the pane is not the one recorded for $name (or its Claude is gone); nothing was typed"
   wait_idle "$pane" "$still" "$max" "$sock"; rc=$?
-  unchanged || failed "$gone"
   case "$rc" in
     0) ;;
     3) failed "a dialog is waiting in the pane; nothing was typed" ;;
-    *) failed "the pane never went idle with an empty prompt within ${max}s; nothing was typed" ;;
+    *) unchanged || failed "$gone"   # a pane that went during the wait reads as never idle
+       failed "the pane never went idle with an empty prompt within ${max}s; nothing was typed" ;;
   esac
+  [ "$(hh_session_record "$cpid" .sessionId)" = "$seen" ] || failed "the session was cleared since the close was asked for; nothing was typed"
   hh_close_check "$root" "$name" "${5:-}" "${6:-}" || failed "$HH_CLOSE_WHY; nothing was typed"
   ! hh_pane_text "$pane" "$sock" | hh_pane_working_seconds >/dev/null || failed "the pane shows a working line; nothing was typed"
   # the call itself was made while the turn ran; now only a session its own record calls idle is typed into
   [ "$(hh_session_record "$cpid" .status)" = idle ] || failed "the session's record does not say it is idle; nothing was typed"
   unchanged || failed "$gone"   # the identity again, just before the keys
   hh_tmux_on "$sock" send-keys -t "$pane" -l '/exit'
-  i=0
-  while :; do
-    sleep 0.3; i=$((i + 1))
-    text=$(hh_pane_text "$pane" "$sock")
-    printf '%s\n' "$text" | hh_pane_idle_text; rc=$?
-    [ "$rc" -ne 3 ] && [ "$(printf '%s\n' "$text" | hh_pane_prompt_text)" != /exit ] && [ "$i" -lt 20 ] || break
-  done
-  [ "$rc" -ne 3 ] && [ "$(printf '%s\n' "$text" | hh_pane_prompt_text)" = /exit ] && unchanged \
+  hh_pane_arrived "$pane" "$sock" /exit && unchanged \
     || failed "/exit did not reach the prompt as typed, or a dialog opened: no Enter was pressed"
   hh_tmux_on "$sock" send-keys -t "$pane" Enter
   i=0

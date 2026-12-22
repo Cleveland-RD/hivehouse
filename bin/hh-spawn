@@ -48,7 +48,7 @@ if [ -n "$close" ]; then
   export HH_PROJECT="$ROOT"
   entry=$(jq -c --arg a "$close" '[.agents[]? | select(.name == $a)][0] // empty' "$ROOT/$HH_STATE_DIR/team.json" 2>/dev/null)
   [ -n "$entry" ] || hh_die 2 "no agent named $close in this project's team"
-  [ "$(printf '%s' "$entry" | jq -r '.claude_pid // empty')" = "" ] || hh_die 4 "$close is the orchestrator: it is never closed"
+  [ "$(printf '%s' "$entry" | jq -r '.claude_pid // empty')" = "" ] || hh_die 4 "$close is the orchestrator: --close never closes it; it ends itself with hh-self-close, or the hub runs hh-hub close <project>"
   hh_team_agent_is "$ROOT" "$close"; case $? in
     0) hh_die 4 "$close is running (pane $(printf '%s' "$entry" | jq -r .pane)): end it first (its pane must be gone), then close it" ;;
     2) hh_die 4 "cannot tell whether $close is running (its process is alive but no tmux answers for its pane); not closed" ;;
