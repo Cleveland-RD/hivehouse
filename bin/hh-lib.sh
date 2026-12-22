@@ -708,6 +708,13 @@ hh_hook_session() {
   anc=$(hh_claude_ancestor) && [ "$anc" = "$cpid" ] || { HK_PROJECT=""; HK_AGENT=""; return 1; }
   return 0
 }
+# A session Claude Code runs as a background job has no pane of its own: the pane it was started from may hold another conversation.
+# Only the positive sign counts, its command line "claude bg-spare" (tried with a stand-in only); anything else is an ordinary session.
+hh_bg_job() {  # hh_bg_job <claude pid>
+  local a; a=" $(/bin/ps -ww -o command= -p "$1" 2>/dev/null) "
+  case "$a" in *"/claude bg-spare "*|" claude bg-spare "*) return 0 ;; esac
+  return 1
+}
 # The hub's work folder (the one holding $HH_HUB_DIR/): $HH_HUB when set, else the nearest folder above the cwd that holds one. Prints it, or fails
 # with the reason in HH_HUB_WHY. hh-hub and the Stop hook both find the hub here.
 HH_HUB_WHY=""
@@ -740,10 +747,10 @@ hh_hub_session() {  # hh_hub_session <hub root>
 # The hub's own level, the one reading `hh-hub context` and the Stop hook share: its session's transcript (the session record of the recorded
 # Claude, else the session id hh-hub self recorded), as a percent of <window> when one is given, else of hh_hub_window's. Prints "<n>" for a
 # given window, else what hh_assumed_level prints. Fails with the reason in HH_HUB_WHY.
-hh_hub_level() {  # hh_hub_level <hub root> [window]
+hh_hub_level() {  # hh_hub_level <hub root> [window] [session id, else the recorded hub's]
   local hf="$1/$HH_HUB_DIR/hub.json" sid tp used w
   HH_HUB_WHY=""
-  sid=$(hh_hub_session "$1")
+  sid=${3:-$(hh_hub_session "$1")}
   tp=$(hh_session_transcript "$sid") || { HH_HUB_WHY="no transcript is recorded for the hub's session: run hh-hub self"; return 1; }
   used=$(hh_transcript_used "$tp")
   [ -n "$used" ] || { HH_HUB_WHY="the hub's transcript has no usage line yet"; return 1; }
@@ -765,6 +772,16 @@ hh_hook_hub() {
   hh_pane_is "${TMUX%%,*}" "$TMUX_PANE" "$(hh_json_get "$hf" .pane_pid)" "$(hh_json_get "$hf" .pane_started)" || return 1
   hh_claude_is "$(hh_json_get "$hf" .claude_pid)" "$(hh_json_get "$hf" .claude_started)" || return 1
   [ "$(hh_claude_ancestor)" = "$(hh_json_get "$hf" .claude_pid)" ] || return 1
+  HK_HUB_ROOT=$root
+}
+# The same question for a hub that is a background job: no pane to prove, so the process alone, with the positive sign.
+hh_hook_bg_hub() {
+  local root hf pid
+  HK_HUB_ROOT=""
+  root=$(hh_hub_find) || return 1; hf="$root/$HH_HUB_DIR/hub.json"
+  [ -f "$hf" ] || return 1
+  pid=$(hh_claude_ancestor) && [ "$pid" = "$(hh_json_get "$hf" .claude_pid)" ] || return 1
+  hh_claude_is "$pid" "$(hh_json_get "$hf" .claude_started)" && hh_bg_job "$pid" || return 1
   HK_HUB_ROOT=$root
 }
 # Whether a Claude may act as the hub, by its launch environment: 0 it may (it carries no away marker, or it was launched with the marker

@@ -632,11 +632,12 @@ self)
   root=$(hub_root) || exit $?
   pid=$(hh_claude_ancestor) || hh_die 2 "hh-hub self must run inside the Claude session that is the hub"
   only_the_marked_hub "$root" self
+  bg=0; bgnote=""; ! hh_bg_job "$pid" || { bg=1; bgnote=" This session is a background job."; }
   # a second Claude in the hub's folder never takes the hub over from a live one: the recorded hub is replaced only when its process is gone
   # (or is no longer that process: another start time, or not Claude), and the same process may record itself again
   rpid=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .claude_pid)
   if [ -n "$rpid" ] && [ "$rpid" != "$pid" ] && hh_claude_is "$rpid" "$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .claude_started)"; then
-    hh_die 4 "a hub already runs here: $(hh_json_get "$root/$HH_HUB_DIR/hub.json" .name) (process $rpid). Only that session is the hub, and this one is not: do not take its place. Tell the owner."
+    hh_die 4 "a hub already runs here: $(hh_json_get "$root/$HH_HUB_DIR/hub.json" .name) (process $rpid). Only that session is the hub, and this one is not: do not take its place. Tell the owner.$bgnote"
   fi
   [ -n "$name" ] || name=$(hh_session_record "$pid" .name)
   hubn=$(hub_chosen_name "$root" 2>/dev/null) || hubn=hub
@@ -647,7 +648,9 @@ self)
   # the hub's own pane, as hh-spawn --self records an orchestrator's: hh-hub rotate types into only this pane and process
   psock=""; ppane=""; ppid=""; pstarted=""
   # the pane is read only on the server this process is in ($TMUX names it): $TMUX_PANE on another server is another pane
-  if [ -n "${TMUX_PANE:-}" ] && [ -n "${TMUX:-}" ] && psock=$(hh_tmux display-message -p -t "$TMUX_PANE" '#{socket_path}' 2>/dev/null) && [ "$psock" = "${TMUX%%,*}" ] && ident=$(hh_pane_identity "$psock" "$TMUX_PANE"); then
+  if [ "$bg" = 1 ]; then
+    echo "$HH_PREFIX: this hub is a background job, so hivehouse cannot type into it: to rotate, update the handoff, then the owner types /clear" >&2
+  elif [ -n "${TMUX_PANE:-}" ] && [ -n "${TMUX:-}" ] && psock=$(hh_tmux display-message -p -t "$TMUX_PANE" '#{socket_path}' 2>/dev/null) && [ "$psock" = "${TMUX%%,*}" ] && ident=$(hh_pane_identity "$psock" "$TMUX_PANE"); then
     ppane=$TMUX_PANE; ppid=${ident%%$'\t'*}; pstarted=${ident#*$'\t'}
   else
     if [ -n "${TMUX_PANE:-}" ] && [ -n "${TMUX:-}" ]; then why="is in a tmux server hivehouse does not use"; else why="is not in a tmux pane"; fi
@@ -683,6 +686,8 @@ rotate)
   done
   root=$(hub_root) || exit $?
   [ "$detached" = 1 ] || only_the_marked_hub "$root" rotate   # the detached copy has no Claude above it any more: the first call asked
+  ! { pid=$(hh_claude_ancestor) && hh_bg_job "$pid"; } \
+    || hh_die 4 "this session is a background job, which hivehouse cannot type into: update the START HERE block of the hub's handoff, then the owner types /clear"
   hf="$root/$HH_HUB_DIR/hub.json"; sock=$(hh_json_get "$hf" .socket); pane=$(hh_json_get "$hf" .pane)
   [ -n "$pane" ] || hh_die 2 "the hub has not recorded its pane: start it with hh-hub start (hh-hub self records it inside tmux)"
   hh_pane_pid "$sock" "$pane" >/dev/null || hh_die 2 "the hub's pane ($pane) is gone"   # display-message exits 0 for a pane that is not there
@@ -737,13 +742,15 @@ context)
   while [ $# -gt 0 ]; do [ $# -ge 2 ] && [ "$1" = --window ] || hh_die 64 "$USAGE"; win=$2; shift 2; done
   if [ -n "$win" ]; then case "$win" in ''|*[!0-9]*|0) hh_die 4 "--window must be a positive number: $win" ;; esac; fi
   root=$(hub_root) || exit $?
-  level=$(hh_hub_level "$root" "$win"); rc=$?
+  own=""; ! { pid=$(hh_claude_ancestor) && hh_bg_job "$pid"; } || own=$(hh_session_record "$pid" .sessionId)
+  [ -z "$own" ] || echo "this session is a background job: its own level, and it rotates by handoff and the owner's /clear"
+  level=$(hh_hub_level "$root" "$win" "$own"); rc=$?
   [ "$rc" -ne 0 ] || printf '%s\n' "$level"
   # a rotation that sent nothing (never idle, a dialog, another pane) is told here, until one works: the hub cannot see rotate.log otherwise
   last=$(tail -1 "$root/$HH_HUB_DIR/rotate.log" 2>/dev/null)
   case "$last" in ''|*" rotated "*) ;; *) echo "last rotate: $last" ;; esac
   # a session just cleared has no level yet, and a failed rotation is still told then
-  [ "$rc" -eq 0 ] || { hh_hub_level "$root" "$win" >/dev/null; hh_die 2 "$HH_HUB_WHY"; } ;;
+  [ "$rc" -eq 0 ] || { hh_hub_level "$root" "$win" "$own" >/dev/null; hh_die 2 "$HH_HUB_WHY"; } ;;
 
 discover)
   [ $# -eq 0 ] || hh_die 64 "$USAGE"
