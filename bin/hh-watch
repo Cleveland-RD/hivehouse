@@ -122,6 +122,10 @@ look() {
     QUIET=""; return
   fi
   [ -n "$q" ] || return 0
+  # an order from an address no running session has (its orchestrator restarted): what is owed cannot be told
+  if [ "$role" = agent ] && [ "$q" -ge "$IDLE_MIN" ] && [ -z "$(f .go)" ] && [ "$(f .stranger)" = true ] && [ "$(f .sworked)" = true ] && [ "$(f .sreported)" != true ]; then
+    item "$p" "$a" unknown "unknown: sender unknown, so whether it reported cannot be told" "$q"
+  fi
   if [ "$role" = agent ] && [ "$q" -ge "$IDLE_MIN" ] && [ -n "$(f .go)" ] && [ "$(f .worked)" = true ] && [ "$(f .reported)" != true ]; then
     item "$p" "$a" idle "worked, then went quiet without reporting" "$q"
   fi
@@ -132,7 +136,7 @@ look() {
 
 # team <project> <team root>...: the orchestrator first, since the others are judged by its address
 team() {
-  local p="$1" r e name pid oe="" oroot="" busy_before; shift
+  local p="$1" r name pid oe="" oroot=""; shift
   OSOCK=""; ONAME=""; BUSY=0; OQUIET=""; OAGENT=""
   for r in "$@"; do oe=$(hh_self_entry "$r"); [ -z "$oe" ] || { oroot=$r; break; }; done
   if [ -n "$oe" ]; then

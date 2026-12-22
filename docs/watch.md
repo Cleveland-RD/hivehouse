@@ -35,7 +35,8 @@ Every line is what was seen, to check, not a proven debt. No message text is quo
 - **Busy or in a background command and nothing written for 30 minutes.**
 - **A usage limit**, with its reset time. It may run earlier if the login was changed.
 - **Unknown**: something that should be readable is missing or not understood (no session record or transcript, another
-  process than the recorded one, a background job, a sender that matches no running session). Always listed.
+  process than the recorded one, a background job, a sender that matches no running session, as after the orchestrator
+  restarted). Always listed.
 
 ## What it misses
 

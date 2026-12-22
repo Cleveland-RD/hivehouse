@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **`hh-watch` lists teams that may have stalled.** An optional script, off until the owner runs it: a worker that went quiet without reporting, a verdict not passed on, a rotated agent with no GO, a usage limit, and what it cannot tell. It types nothing and writes only `watch.json` ([The watcher](docs/watch.md), with what it misses). `hh-rotate` now says that a rotated agent waits for its GO.
+- **`hh-watch` lists teams that may have stalled.** An optional script, off until the owner runs it: a worker that went quiet without reporting, a verdict not passed on, a rotated agent with no GO, a usage limit, and what it cannot tell. An order from an address no running session has (a restarted orchestrator) shows as unknown. It types nothing and writes only `watch.json` ([The watcher](docs/watch.md), with what it misses). `hh-rotate` now says that a rotated agent waits for its GO.
 - **A refused delegate file is named as that.** It still counts as away, but the messages about `custom/` say the file is there, why it is refused and that `hh-hub back` prints how to remove it, not that the owner is away.
 - **A refused rotation is told to whoever asked.** `hh-self-rotate` and `hh-hub rotate` check the recorded pane and process before they detach: exit 6, printed and logged, instead of a line in `rotate.out` that nobody reads.
 - **The Stop hook asks again.** After ten more points of context since its last ask, and after a failed rotation, naming why.

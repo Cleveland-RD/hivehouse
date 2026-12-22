@@ -138,6 +138,19 @@ pass; listed "a message sent is no work" quiet ""
 clear_all; got quiet 30 x1 replied "look at this"; worked quiet 27; ended quiet 25
 pass; listed "another agent's message makes nothing owed to the orchestrator" quiet ""
 
+echo "-- an order from an address no running session has, as after the orchestrator restarted"
+old_order() {  # old_order <agent> <minutes ago>
+  add "$1" --arg t "$(ago "$2")" '{type:"user", timestamp:$t, isMeta:true, origin:{kind:"peer", msg_id:"g8", from:"uds:/tmp/cc-socks/1.sock", name:"proj-orchestrator", body:"do"}, message:{role:"user", content:"Another Claude session sent a message:"}}'
+}
+clear_all; old_order quiet 30; worked quiet 26; ended quiet 25
+pass; listed "work and then silence: what is owed cannot be told" quiet "unknown "
+clear_all; old_order quiet 20; worked quiet 19; ended quiet 18
+pass; listed "not after eighteen quiet minutes" quiet ""
+clear_all; old_order quiet 30; worked quiet 27; sent quiet 26 r1 orchestrator "DONE abc"; ended quiet 25
+pass; listed "a report sent to the orchestrator by name ends it" quiet ""
+clear_all; old_order quiet 30; ended quiet 25
+pass; listed "no work after it, nothing owed" quiet ""
+
 echo "-- a limit or an error the session has worked past"
 clear_all; apierr quiet 40 rate_limit "$((NOW - 600))"; worked quiet 26; ended quiet 25
 pass; listed "a limit that was worked past" quiet ""

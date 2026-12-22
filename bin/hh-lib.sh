@@ -939,7 +939,7 @@ hh_transcript_facts() {
     def to_orch: . as $t | ($sock != "" and $t == $sock) or ($name != "" and ($t == $name or ($t | startswith($name + " ["))));
     reduce (inputs as $line | ($line | select(length > 0)) | {raw: ., e: (try fromjson catch null)}) as $x
       ({lines: 0, parsed: 0, last: null, api: null, assistant: false, cleared: null, go: null, answered: false, worked: false,
-        reported: false, verdict: false, stranger: false, sends: {}};
+        reported: false, verdict: false, stranger: false, sworked: false, sreported: false, sends: {}};
       .lines += 1
       | ($x.e) as $e
       | if ($e | type) != "object" then . else .parsed += 1
@@ -952,18 +952,18 @@ hh_transcript_facts() {
         | if ($o.kind? == "peer") and ($e.type == "user" or $queued) then
             (if ($o.body | verdict) then .verdict = true else . end)
             | if $sock != "" and $o.from == $sock then .go = $t | .answered = false | .worked = false | .reported = false
-              elif ([$o.from] | inside($live)) then . else .stranger = true end
+              elif ([$o.from] | inside($live)) then . else .stranger = true | .sworked = false | .sreported = false end
           elif $e.type == "assistant" and $e.isApiErrorMessage != true then
             .assistant = true | (if .go != null then .answered = true else . end)
             | reduce ($e.message.content | arrays | .[] | select(.type? == "tool_use")) as $c (.;
                 if $c.name == "SendMessage" then .sends[$c.id] = {to: ($c.input.to // ""), verdict: ($c.input.message | if type == "string" then verdict else false end)}
-                else .worked = true end)
+                else .worked = true | .sworked = true end)
           elif $e.type == "user" then
             (if ($e.message.content | type) == "string" and ($e.message.content | contains("<command-name>/clear</command-name>")) then .cleared = (.cleared // $t) else . end)
             | reduce ($e.message.content | arrays | .[] | select(.type? == "tool_result")) as $r (.;
                 .sends[$r.tool_use_id // ""] as $s
                 | if $s != null and $e.toolUseResult.success? == true then
-                    .verdict = false | (if ($s.verdict and ($s.to | to_orch)) then .reported = true else . end)
+                    .verdict = false | (if ($s.verdict and ($s.to | to_orch)) then .reported = true | .sreported = true else . end)
                   else . end)
           else . end
         end)
