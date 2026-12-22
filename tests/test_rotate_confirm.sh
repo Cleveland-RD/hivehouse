@@ -12,6 +12,7 @@ spawn() {  # spawn <agent> <fake mode>
   hh_tmux set-environment -g HH_FAKE_CLAUDE "$2"
   hh-spawn --agent "$1" --role "$T_TMP/impl.md" --rules "$T_TMP/RULES.md" --model sonnet --effort medium --mode auto --still 2 --max-wait 8 >/dev/null 2>&1
   hh_tmux set-environment -g -u HH_FAKE_CLAUDE
+  sleep 1; screen "$1" | grep -c 'GOT: ' > "$T_TMP/base.$1"; said "$(sid "$1" 2>/dev/null)" > "$T_TMP/said.$1"
 }
 member() { jq -r --arg a "$1" --arg k "$2" '.agents[] | select(.name == $a) | .[$k] // empty' $T_STATE/team.json; }
 paneof() { member "$1" pane; }
@@ -20,7 +21,7 @@ log() { cat $T_STATE/rotate.log 2>/dev/null; }
 cpid() { local p; p=$(member "$1" claude_pid); [ -n "$p" ] || p=$(member "$1" pane_pid); echo "$p"; }
 sid() { jq -r .sessionId "$CFG/sessions/$(cpid "$1").json"; }
 said() { jq -r 'select(.type == "user") | .message.content' "$CFG/projects/p/$1.jsonl" 2>/dev/null; }
-typed() { screen "$1" | grep -c 'GOT: '; }
+typed() { echo $(( $(screen "$1" | grep -c 'GOT: ') - $(cat "$T_TMP/base.$1") )); }
 given() { cat "$CFG/hook-$(cpid "$1").out" 2>/dev/null | grep -o "You are proj-$1\. Read" | grep -c .; }   # pickup lines the session hook gave
 rot() { hh-rotate "$@" --still 2 --settle 1 2>"$T_TMP/rot.err"; }
 err() { cat "$T_TMP/rot.err"; }
@@ -42,7 +43,7 @@ spawn chat chatty; rot chat --max 20; assert_status "a pickup line that is not t
 echo "-- the clear runs late"
 spawn late1 clearlate; echo 6 > "$CFG/clear-after"; first=$(sid late1)
 rot late1 --max 30; assert_status "a clear that runs seconds later is waited for" $? 0
-assert_eq "...nothing was typed into the old session" "$(said "$first")" ""
+assert_eq "...nothing was typed into the old session" "$(said "$first")" "$(cat "$T_TMP/said.late1")"
 assert_contains "...the new one has the pickup line" "$(said "$(sid late1)")" "You are proj-late1. Read"
 assert_eq "...typed, not given by the session hook as well" "$(given late1)" "0"
 
@@ -69,8 +70,22 @@ jq '.sessionId = "byhand2"' "$CFG/sessions/$(cpid byhand).json" > "$T_TMP/rec.n"
 wait $a
 assert_contains "...to its caller" "$(cat "$T_TMP/byhand.err")" "cleared since"
 assert_eq "the waiting rotation says so (exit 10)" "$(cat "$T_TMP/byhand.rc")" "10"
-assert_eq "...types nothing" "$(screen byhand | grep -cE 'CLEARED|GOT: ')" "0"
+assert_eq "...types nothing" "$(screen byhand | grep -c CLEARED):$(typed byhand)" "0:0"
 assert_contains "...and logs why" "$(log | grep ' byhand ' | grep -v pending | tail -1)" "cleared since"
+
+echo "-- a clear by hand, hook and all, before the waiting rotation typed its own"
+spawn xhand session
+( hh-rotate xhand --still 6 --settle 1 --max 40 >/dev/null 2>"$T_TMP/xhand.err"; echo $? > "$T_TMP/xhand.rc" ) & a=$!; sleep 2
+hh_tmux send-keys -t "$(paneof xhand)" -l /clear; hh_tmux send-keys -t "$(paneof xhand)" Enter
+wait $a
+assert_eq "the rotation does not clear it again" "$(cat "$T_TMP/xhand.rc")" "10"
+assert_eq "the cleared session gets its pickup line, once in all (typed:hook)" "$(( $(typed xhand) + $(given xhand) ))" "1"
+
+echo "-- the first /clear lands while the second rotation still waits"
+spawn xlate clearlate; echo 14 > "$CFG/clear-after"
+rot xlate --max 6; assert_status "the first fails" $? 8
+hh-rotate xlate --still 12 --settle 1 --max 40 >/dev/null 2>&1; assert_status "the second does not clear again" $? 10
+assert_eq "one pickup line in all" "$(( $(typed xlate) + $(given xlate) ))" "1"
 
 echo "-- the pickup line is not received"
 spawn deaf nopickup

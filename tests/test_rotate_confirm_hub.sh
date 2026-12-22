@@ -37,6 +37,15 @@ jq '.sessionId = "byhand2"' "$CFG/sessions/$hp.json" > "$T_TMP/rec.n" && cp "$T_
 await 'cleared since'
 assert_contains "it is not cleared again, and the log says why" "$(hublog | tail -1)" "cleared since"
 assert_eq "...nothing was typed" "$(hh_tmux capture-pane -p -J -S - -t "$(jq -r .pane "$P/hub.json")" | grep -cE 'CLEARED|GOT: ')" "0"
+echo "-- a clear by hand, hook and all, before the hub's waiting rotation typed its own"
+starthub session; hp=$(jq -r .claude_pid "$P/hub.json"); hpane=$(jq -r .pane "$P/hub.json")
+got() { hh_tmux capture-pane -p -J -S - -t "$hpane" | grep -c 'GOT: '; }
+sleep 1; base=$(got)
+hub rotate --still 6 --settle 1 --max 40 >/dev/null 2>&1; sleep 2
+hh_tmux send-keys -t "$hpane" -l /clear; hh_tmux send-keys -t "$hpane" Enter
+await 'cleared since'
+assert_contains "it is not cleared again" "$(hublog | tail -1)" "cleared since"
+sleep 3; assert_eq "...and the hub gets its pickup line, once in all (typed + hook)" "$(( $(got) - base + $(grep -o 'You are hub\. Read' "$CFG/hook-$hp.out" 2>/dev/null | grep -c .) ))" "1"
 starthub session; jq '.pane_pid = "1"' "$P/hub.json" > "$P/hub.json.n" && mv "$P/hub.json.n" "$P/hub.json"
 e=$(hub rotate --still 2 --settle 1 --max 8 2>&1 >/dev/null); assert_status "a hub pane that is not the recorded one is told to the caller" $? 6
 assert_contains "...saying why" "$e" "not the one recorded"
