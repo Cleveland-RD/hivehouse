@@ -23,7 +23,7 @@ hh_team_agent_is "$r" nobody; assert_status "an agent not on the team" $? 3
 addteam '{"name":"old","pane":"%3"}'
 hh_team_agent_is "$r" old; assert_status "a record without identity proves nothing" $? 3
 # its process alive, but no tmux answers at the recorded socket: nothing can be told
-addteam "$(jq -nc --arg p "$$" --arg s "$me_started" '{name:"ghost", pane:"%9", socket:"/nonexistent/tmux.sock", pane_pid:$p, pane_started:$s}')"
+addteam "$(jq -nc --arg p "$$" --arg s "$me_started" --arg k "$T_TMP/ghost.sock" '{name:"ghost", pane:"%9", socket:$k, pane_pid:$p, pane_started:$s}')"
 hh_team_agent_is "$r" ghost; assert_status "a live process tmux cannot vouch for: cannot tell" $? 2
 # the orchestrator's pane is the owner's shell, which outlives it: its own Claude is what counts
 addteam "$(jq -nc --arg p "$$" --arg s "$me_started" --arg k "$HH_TMUX_SOCKET" '{name:"orchestrator", pane:"%0", socket:$k, pane_pid:$p, pane_started:$s, claude_pid:"99999", claude_started:"Mon Jan  1 00:00:00 2001"}')"

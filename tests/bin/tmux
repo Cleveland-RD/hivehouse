@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# hh-test-tmux-guard: the tmux every test finds first. It works out which server a call would reach, the way tmux itself
+# does (-S, else -L, else $TMUX, else the default under $TMUX_TMPDIR), and runs the real tmux ($T_REAL_TMUX) only when
+# that socket is inside the run folder ($T_RUN_DIR, set by t_setup). Any other call is refused and noted in the run
+# folder, so that the test fails: live sessions run on this machine's own tmux server.
+set -u
+call="$*"; root=""
+refuse() {
+  echo "tmux guard: refused: $1 (tmux $call)" >&2
+  [ -z "$root" ] || printf 'tmux %s: %s\n' "$call" "$1" >> "$root/tmux.refused"
+  exit 97
+}
+real=${T_REAL_TMUX:-}
+[ -n "$real" ] && [ -f "$real" ] && [ -x "$real" ] || refuse "T_REAL_TMUX names no tmux to run"
+
+# tmux's own option string, so that an option's value is never read as the command, and the command's flags are its own
+sock=""; has_sock=""; label=""; has_label=""
+while getopts ':2c:CDdf:hlL:NqS:T:uUvV' o; do
+  case "$o" in
+    S) sock=$OPTARG; has_sock=1 ;;
+    L) label=$OPTARG; has_label=1 ;;
+    V) exec "$real" "$@" ;;   # prints the version and reaches no server
+    '?'|':') refuse "an option the guard cannot read" ;;
+  esac
+done
+
+run=${T_RUN_DIR:-}
+case "${run##*/}" in hhtest.??????) [ -d "$run" ] && [ ! -L "$run" ] && [ -f "$run/run.owner" ] ;; *) false ;; esac \
+  || refuse "T_RUN_DIR is no run folder"
+root=$(cd -P -- "$run" && pwd -P) || { root=""; refuse "the run folder cannot be entered"; }
+
+resolved() { (cd -P -- "$1" 2>/dev/null && pwd -P); }
+inside() { case "$1/" in "$root"/*) return 0 ;; esac; return 1; }
+
+if [ -z "$has_sock" ] && [ -z "$has_label" ]; then
+  case "${TMUX:-}" in ''|,*) ;; *) sock=${TMUX%%,*}; has_sock=1 ;; esac
+fi
+if [ -n "$has_sock" ]; then
+  case "$sock" in */*) folder=${sock%/*}; name=${sock##*/}; folder=${folder:-/} ;; *) folder=.; name=$sock ;; esac
+  case "$name" in ''|.|..) refuse "no socket name" ;; esac
+  dir=$(resolved "$folder") && inside "$dir" || refuse "a socket outside the run folder"
+else
+  [ -n "$has_label" ] || label=default
+  case "$label" in ''|.|..|*/*) refuse "a label that is no file name" ;; esac
+  # a TMUX_TMPDIR that is unset, empty or not there makes tmux use /tmp
+  [ -n "${TMUX_TMPDIR:-}" ] && base=$(resolved "$TMUX_TMPDIR") && inside "$base" || refuse "TMUX_TMPDIR is not a folder inside the run folder"
+  dir="$base/tmux-$UID"; name=$label
+  if [ -e "$dir" ] || [ -L "$dir" ]; then dir=$(resolved "$dir") && inside "$dir" || refuse "the socket folder leads outside the run folder"; fi
+fi
+[ ! -L "$dir/$name" ] || refuse "the socket is a link"
+exec "$real" "$@"

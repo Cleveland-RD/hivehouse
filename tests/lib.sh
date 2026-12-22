@@ -15,6 +15,18 @@ t_path_without_foreign_plugins() {
   printf '%s\n' "$out"
 }
 export PATH="$HH_REPO_ROOT/tests/bin:$HH_REPO_ROOT/bin:$(t_path_without_foreign_plugins)"
+# tmux: tests/bin/tmux stands in front of the real one and lets a call through only to a server inside the run folder. The real
+# one is named here, once; the guard never searches for it. An outer run's choice is kept.
+t_find_tmux() {  # prints the first tmux on PATH that is not the guard
+  local p
+  while IFS= read -r p; do
+    grep -q 'hh-test-tmux-guard' "$p" 2>/dev/null || { printf '%s\n' "$p"; return 0; }
+  done < <(type -aP tmux)
+  return 1
+}
+[ -n "${T_REAL_TMUX:-}" ] && [ -x "$T_REAL_TMUX" ] || T_REAL_TMUX=$(t_find_tmux) || T_REAL_TMUX=""
+export T_REAL_TMUX
+T_REFUSED=""   # set by a teardown that finds refused tmux calls: t_done fails the test
 # The names, stated here for every test and spelled in no other test (tests/test_names.sh holds it to that). They are written out,
 # not read from bin/, so that a name changed there alone fails the tests. The plugin's name is read from plugin.json, the one
 # place it lives.
@@ -113,6 +125,13 @@ t_remove_dirs() {  # t_remove_dirs <run dir>: the run's t_outside_tmp dirs, each
   done < "$1/run.dirs"
   return 0
 }
+t_stop_servers() {  # t_stop_servers <run dir>: the servers on the run's own socket and on its default one, each named to the real tmux
+  local s
+  for s in "$1/tmux.sock" "$1/tmux-$UID/default"; do
+    [ -S "$s" ] && "$T_REAL_TMUX" -S "$s" kill-server 2>/dev/null
+  done
+  return 0
+}
 t_sweep_stale() {  # a run killed outright ran no teardown: the next t_setup finishes it, from what it recorded alone
   local d p s
   for d in "${TMPDIR:-/tmp}"/hhtest.*; do
@@ -122,7 +141,7 @@ t_sweep_stale() {  # a run killed outright ran no teardown: the next t_setup fin
     [ -n "$p" ] && [ -n "$s" ] || continue      # an owner it cannot judge is treated as alive
     t_same "$p" "$s" && continue                # its test is still running
     t_reap "$d"                                 # by recorded pid and start time only: no group, no pattern
-    [ -S "$d/tmux.sock" ] && tmux -S "$d/tmux.sock" kill-server 2>/dev/null
+    t_stop_servers "$d"
     t_remove_dirs "$d"
     rm -rf -- "$d" && echo "  (finished a stopped run's leftovers: $d)" >&2
   done
@@ -135,7 +154,7 @@ t_allowlist_env() {
   local v
   for v in $(compgen -e); do
     case "$v" in
-      HOME|PATH|USER|LOGNAME|SHELL|TERM|TMPDIR|TZ|LANG|LC_*|PWD|OLDPWD|SHLVL|_|HH_CLEANUP_TEST) ;;
+      HOME|PATH|USER|LOGNAME|SHELL|TERM|TMPDIR|TZ|LANG|LC_*|PWD|OLDPWD|SHLVL|_|HH_CLEANUP_TEST|T_REAL_TMUX) ;;
       *) unset "$v" ;;
     esac
   done
@@ -152,8 +171,19 @@ t_check_socket_path() {
   fi
 }
 T_SOCKET_TAIL="/hhtest.XXXXXX/tmux.sock"
+# Before a test goes on: the tmux it finds is the guard, and the guard refuses a socket outside the run folder.
+t_prove_tmux() {
+  local out
+  if [ "$(command -v tmux)" = "$HH_REPO_ROOT/tests/bin/tmux" ] && [ -x "$HH_REPO_ROOT/tests/bin/tmux" ]; then
+    out=$(tmux -S /dev/null/probe list-sessions 2>&1)
+    rm -f "${T_TMP:?}/tmux.refused"
+    case "$out" in "tmux guard: refused: a socket outside"*) return 0 ;; esac
+  fi
+  echo "tests: the tmux guard ($HH_REPO_ROOT/tests/bin/tmux) is not in front of tmux, or there is no tmux behind it: no test runs, since it could reach a live server" >&2
+  exit 2
+}
 t_setup() {
-  local base; T_TMP=""
+  local base; T_TMP=""; T_REFUSED=""
   t_allowlist_env
   # the run folder is made under a TMPDIR that exists and holds it, and is checked to be exactly that: a failed mktemp must never leave T_TMP
   # as the current folder, which the teardown would then remove
@@ -166,11 +196,14 @@ t_setup() {
   printf '%s\t%s\n' "$$" "$(t_lstart $$)" > "$T_TMP/run.owner"
   export HIVEHOUSE_HOME="$T_TMP/home"; mkdir -p "$HIVEHOUSE_HOME"
   export HH_TMUX_SOCKET="$T_TMP/tmux.sock"
+  # the guard's run folder, and tmux's "default" server: a call with no socket reaches the run's own, never the machine's
+  export T_RUN_DIR="$T_TMP" TMUX_TMPDIR="$T_TMP"
   # Claude Code's settings are the run's own, never the machine's: the user's, through CLAUDE_CONFIG_DIR, and managed
   export CLAUDE_CONFIG_DIR="$T_TMP/claude-config" HH_MANAGED_SETTINGS="$T_TMP/managed-settings.json"; mkdir -p "$CLAUDE_CONFIG_DIR"
   export HH_SLOT_LOCAL=1   # no test meets the machine's real slot folder
   trap t_teardown EXIT
   trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP   # exit runs the EXIT trap, so a signal tears down too
+  t_prove_tmux
 }
 t_teardown() {  # idempotent: called by the trap and by tests that end explicitly; removes only a folder t_setup made
   [ -n "$T_TMP" ] || return 0
@@ -178,7 +211,11 @@ t_teardown() {  # idempotent: called by the trap and by tests that end explicitl
   case "${T_TMP##*/}" in hhtest.??????) [ -d "$T_TMP" ] && [ ! -L "$T_TMP" ] && [ -O "$T_TMP" ] && [ -f "$T_TMP/run.owner" ] ;; *) false ;; esac || {
     echo "tests: not removing $T_TMP: it is not a run folder (a real folder of yours, named hhtest.XXXXXX, holding run.owner)" >&2; T_TMP=""; return 0; }
   t_reap_groups "$T_TMP"; t_reap "$T_TMP"
-  tmux -S "$HH_TMUX_SOCKET" kill-server 2>/dev/null || true
+  "$T_REAL_TMUX" -S "$T_TMP/tmux.sock" kill-server 2>/dev/null || true
+  [ ! -S "$T_TMP/tmux-$UID/default" ] || "$T_REAL_TMUX" -S "$T_TMP/tmux-$UID/default" kill-server 2>/dev/null || true
+  if [ -s "$T_TMP/tmux.refused" ]; then
+    T_REFUSED=1; echo "tests: a tmux call outside the run folder was refused:" >&2; cat "$T_TMP/tmux.refused" >&2
+  fi
   t_remove_dirs "$T_TMP"
   rm -rf -- "${T_TMP:?}"; T_TMP=""
 }
@@ -260,7 +297,7 @@ t_env_probe() {  # t_env_probe <NAME=value> [argument]...: the arguments become 
 # it. Launched as `[VAR=x] node <script> <command>...`, it is a Claude whose launch environment ps -E can show. Prints its path.
 t_node_claude() {
   local d e; d=$(mktemp -d "$T_TMP/ncl.XXXXXX") || return 1
-  e=$(jq -nc --arg PATH "$PATH" --arg HOME "$HOME" --arg HIVEHOUSE_HOME "${HIVEHOUSE_HOME:-}" --arg HH_TMUX_SOCKET "${HH_TMUX_SOCKET:-}" --arg CLAUDE_CONFIG_DIR "${CLAUDE_CONFIG_DIR:-}" --arg HH_MANAGED_SETTINGS "${HH_MANAGED_SETTINGS:-}" '$ARGS.named')
+  e=$(jq -nc --arg PATH "$PATH" --arg HOME "$HOME" --arg HIVEHOUSE_HOME "${HIVEHOUSE_HOME:-}" --arg HH_TMUX_SOCKET "${HH_TMUX_SOCKET:-}" --arg CLAUDE_CONFIG_DIR "${CLAUDE_CONFIG_DIR:-}" --arg HH_MANAGED_SETTINGS "${HH_MANAGED_SETTINGS:-}" --arg TMUX_TMPDIR "${TMUX_TMPDIR:-}" --arg T_RUN_DIR "${T_RUN_DIR:-}" --arg T_REAL_TMUX "${T_REAL_TMUX:-}" '$ARGS.named')
   if [ -n "${2:-}" ]; then
     printf 'const { spawnSync } = require("child_process")\nconst env = Object.assign({}, %s, process.env)\nspawnSync(%s, ["self", "--name", "hub"], { cwd: %s, stdio: "ignore", env })\nconst r = spawnSync(process.argv[2], process.argv.slice(3), { cwd: %s, stdio: "inherit", env })\nprocess.exit(r.status === null ? 1 : r.status)\n' "$e" "\"$2\"" "\"$1\"" "\"$1\"" > "$d/claude"
   else
@@ -273,4 +310,4 @@ bad()  { printf '  FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
 assert_eq()       { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: expected [$3] got [$2]"; fi; }
 assert_contains() { case "$2" in *"$3"*) ok "$1";; *) bad "$1: [$2] lacks [$3]";; esac; }
 assert_status()   { if [ "$2" -eq "$3" ]; then ok "$1"; else bad "$1: exit $2, expected $3"; fi; }
-t_done() { t_teardown; [ "$FAILS" -eq 0 ] || exit 1; }
+t_done() { t_teardown; [ "$FAILS" -eq 0 ] && [ -z "$T_REFUSED" ] || exit 1; }
