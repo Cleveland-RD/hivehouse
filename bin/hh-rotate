@@ -2,7 +2,9 @@
 # Clear an agent's context and send it back to its handoff: /clear, then the pickup line, each only when the pane is idle.
 # hh-rotate <agent> [--still 15] [--max 900] [--settle 8]
 # Exit: 0 rotated, 1 the pane never went idle (nothing sent), 2 no such agent or project, or its pane is gone, 3 .hivehouse tracked,
-# 5 a dialog needs a person (nothing typed), 6 the pane is no longer the agent that was recorded (nothing typed), 64 usage. Every outcome that sent nothing is logged to .hivehouse/rotate.log.
+# 5 a dialog needs a person (nothing typed), 6 the pane is no longer the agent that was recorded (nothing typed), 8 the /clear did not take
+# effect (no pickup line typed), 9 the pickup line was typed once and the fresh session does not show it, 64 usage. Every outcome but a
+# rotation is logged to .hivehouse/rotate.log, 8 and 9 as "FAILED <agent> <why>"; a rotation nothing could confirm says "(unconfirmed)".
 set -u
 . "$(dirname "$0")/hh-lib.sh"
 agent=""; still=15; max=900; settle=8
@@ -43,8 +45,11 @@ level() {  # "50%", or "50% (window assumed 1000000)" when hh-context had to gue
 }
 pickup() { hh_pickup_line "$project" "$ROOT" "$agent"; }
 
+cpid=$(jq -r --arg a "$agent" '[.agents[]? | select(.name == $a) | .claude_pid // .pane_pid][0] // empty' "$STATE/team.json" 2>/dev/null)
 before=$(level)
-hh_rotate_pane "$pane" "$sock" "$still" "$max" "$settle" verify pickup; rc=$?
+hh_rotate_pane "$pane" "$sock" "$still" "$max" "$settle" verify pickup "$cpid"; rc=$?
+[ "$rc" -eq 0 ] || rm -f "$STATE/team/$agent/rotate-asked.json"   # the Stop hook asks again, and names why
+failed() { note "FAILED $agent $1"; echo "$HH_PREFIX: $agent was not rotated: $1" >&2; }
 if [ "$rc" -ne 0 ] && ! hh_pane_there "$sock" "$pane"; then
   note "gone $agent (the pane $pane went during the rotation)"; hh_die 2 "the pane of $agent ($pane) is gone"
 fi
@@ -54,6 +59,11 @@ case "$rc" in
   6) exit 6 ;;
   7) note "cleared-but-not-idle $agent (pickup line not sent)"
      echo "$HH_PREFIX: $agent was cleared but its pane did not go idle; the pickup line was not sent" >&2; exit 1 ;;
+  8) failed "the /clear did not take effect within ${max}s; no pickup line was typed"; exit 8 ;;
+  9) failed "pickup not received: the line was typed once and the fresh session does not show it"; exit 9 ;;
   *) note "not-idle $agent (nothing sent)"; echo "$HH_PREFIX: $agent's pane never went idle within ${max}s; nothing was sent" >&2; exit 1 ;;
 esac
-note "rotated $agent $before -> $(level)"
+if [ "$HH_ROTATE_UNCONFIRMED" = 1 ]; then
+  note "rotated $agent $before -> $(level) (unconfirmed)"
+  echo "$HH_PREFIX: $agent's rotation is unconfirmed: Claude Code's record of its session cannot be read" >&2
+else note "rotated $agent $before -> $(level)"; fi

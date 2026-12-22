@@ -731,12 +731,18 @@ rotate)
   }
   pickup() { hub_pickup_line "$root" "$hubn"; }
   verify || exit 6
-  hh_rotate_pane "$pane" "$sock" "$still" "$max" "$settle" verify pickup; rc=$?
+  hh_rotate_pane "$pane" "$sock" "$still" "$max" "$settle" verify pickup "$(hh_json_get "$hf" .claude_pid)"; rc=$?
+  [ "$rc" -eq 0 ] || rm -f "$root/$HH_HUB_DIR/rotate-asked.json"
+  failed() { note "FAILED $hubn $1"; echo "$HH_PREFIX: the hub was not rotated: $1" >&2; }
   if [ "$rc" -ne 0 ] && ! hh_pane_there "$sock" "$pane"; then
     note "gone $hubn (the pane $pane went during the rotation)"; hh_die 2 "the hub's pane ($pane) is gone"
   fi
   case "$rc" in
-    0) note "rotated $hubn" ;;
+    0) if [ "$HH_ROTATE_UNCONFIRMED" = 1 ]; then
+         note "rotated $hubn (unconfirmed)"; echo "$HH_PREFIX: the hub's rotation is unconfirmed: Claude Code's record of its session cannot be read" >&2
+       else note "rotated $hubn"; fi ;;
+    8) failed "the /clear did not take effect within ${max}s; no pickup line was typed"; exit 8 ;;
+    9) failed "pickup not received: the line was typed once and the fresh session does not show it"; exit 9 ;;
     5) note "dialog $hubn (nothing sent)"; echo "$HH_PREFIX: a dialog is waiting in the hub's pane; nothing was typed" >&2; exit 5 ;;
     6) exit 6 ;;
     7) note "cleared-but-not-idle $hubn (pickup line not sent)"; echo "$HH_PREFIX: the hub was cleared but its pane did not go idle; the pickup line was not sent" >&2; exit 1 ;;
@@ -749,10 +755,13 @@ context)
   while [ $# -gt 0 ]; do [ $# -ge 2 ] && [ "$1" = --window ] || hh_die 64 "$USAGE"; win=$2; shift 2; done
   if [ -n "$win" ]; then case "$win" in ''|*[!0-9]*|0) hh_die 4 "--window must be a positive number: $win" ;; esac; fi
   root=$(hub_root) || exit $?
-  hh_hub_level "$root" "$win" || hh_die 2 "$HH_HUB_WHY"
+  level=$(hh_hub_level "$root" "$win"); rc=$?
+  [ "$rc" -ne 0 ] || printf '%s\n' "$level"
   # a rotation that sent nothing (never idle, a dialog, another pane) is told here, until one works: the hub cannot see rotate.log otherwise
   last=$(tail -1 "$root/$HH_HUB_DIR/rotate.log" 2>/dev/null)
-  case "$last" in ''|*" rotated "*) ;; *) echo "last rotate: $last" ;; esac ;;
+  case "$last" in ''|*" rotated "*) ;; *) echo "last rotate: $last" ;; esac
+  # a session just cleared has no level yet, and a failed rotation is still told then
+  [ "$rc" -eq 0 ] || { hh_hub_level "$root" "$win" >/dev/null; hh_die 2 "$HH_HUB_WHY"; } ;;
 
 discover)
   [ $# -eq 0 ] || hh_die 64 "$USAGE"
