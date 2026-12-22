@@ -485,13 +485,17 @@ hh_pane_working_seconds() {  # a pane on stdin: the elapsed seconds on Claude Co
   done
   printf '%s\n' "$secs"
 }
+# tmux answers for a pane that does not exist (3.7b exits 0 and prints an empty id), so only an id says the pane is there
+hh_pane_there() {  # hh_pane_there <socket, or empty for hivehouse's own server> <pane>
+  [ -n "$(hh_tmux_on "$1" display-message -p -t "$2" '#{pane_id}' 2>/dev/null)" ]
+}
 # wait_idle <pane> <seconds still> <max seconds> [socket]: 0 idle, 1 timed out, 3 a dialog on screen (the caller tells the
 # orchestrator; nothing here ever types into a pane). A dialog that has been still as long as idle must be is told then,
 # not waited out: it does not go away by itself.
 wait_idle() {
   local prev="" cur text still=0 waited=0 rc=1
   while [ "$waited" -lt "$3" ]; do
-    hh_tmux_on "${4:-}" display-message -p -t "$1" '#{pane_id}' >/dev/null 2>&1 || return 1   # the pane is gone
+    hh_pane_there "${4:-}" "$1" || return 1   # the pane is gone
     text=$(hh_pane_text "$1" "${4:-}")
     cur=$(printf '%s' "$text" | shasum)
     if [ "$cur" = "$prev" ]; then still=$((still + 1)); else still=0; fi

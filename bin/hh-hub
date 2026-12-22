@@ -732,6 +732,9 @@ rotate)
   pickup() { hub_pickup_line "$root" "$hubn"; }
   verify || exit 6
   hh_rotate_pane "$pane" "$sock" "$still" "$max" "$settle" verify pickup; rc=$?
+  if [ "$rc" -ne 0 ] && ! hh_pane_there "$sock" "$pane"; then
+    note "gone $hubn (the pane $pane went during the rotation)"; hh_die 2 "the hub's pane ($pane) is gone"
+  fi
   case "$rc" in
     0) note "rotated $hubn" ;;
     5) note "dialog $hubn (nothing sent)"; echo "$HH_PREFIX: a dialog is waiting in the hub's pane; nothing was typed" >&2; exit 5 ;;
