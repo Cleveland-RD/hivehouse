@@ -52,7 +52,7 @@ pickup() { hh_pickup_line "$project" "$ROOT" "$agent"; }
 
 cpid=$(jq -r --arg a "$agent" '[.agents[]? | select(.name == $a) | .claude_pid // .pane_pid][0] // empty' "$STATE/team.json" 2>/dev/null)
 before=$(level)
-hh_rotate_pane "$pane" "$sock" "$still" "$max" "$settle" verify pickup "$cpid"; rc=$?
+hh_rotate_pane "$pane" "$sock" "$still" "$max" "$settle" verify pickup "$cpid" "$STATE/team/$agent/rotate-owed"; rc=$?
 [ "$rc" -eq 0 ] || rm -f "$STATE/team/$agent/rotate-asked.json"   # the Stop hook asks again, and names why
 failed() { note "FAILED $agent $1"; echo "$HH_PREFIX: $agent was not rotated: $1" >&2; }
 if [ "$rc" -ne 0 ] && ! hh_pane_there "$sock" "$pane"; then

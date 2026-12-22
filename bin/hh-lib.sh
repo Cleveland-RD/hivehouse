@@ -520,6 +520,17 @@ hh_rotate_lock() {  # hh_rotate_lock <project root> <agent>: taken for this proc
   printf '%s pending %s (nothing sent)\n' "$(hh_now)" "$2" >> "$1/$HH_STATE_DIR/rotate.log"
   hh_die 4 "a rotation of $2 is already pending (process $(hh_json_get "$l/holder.json" .pid)): nothing was started"
 }
+# Who types the pickup line after a clear. A rotation leaves a note, the Claude pid it is for, while its pickup line is owed by
+# somebody else than itself: from its start until it types its own /clear, and again when that /clear has not taken effect in time. A
+# session cleared while the note is there gets the line from the SessionStart hook. Whoever renames the note away owes the line, so
+# there is exactly one.
+hh_rotate_claim() { mv "$1" "$1.$$" 2>/dev/null && rm -f "$1.$$"; }   # hh_rotate_claim <note>: 0 for the one caller that took it
+hh_rotate_owed() {  # hh_rotate_owed <note>: 0, once, when the note is for the Claude above this process
+  local a
+  [ -f "$1" ] || return 1
+  a=$(hh_claude_ancestor) && [ "$(cat "$1" 2>/dev/null)" = "$a" ] || return 1
+  hh_rotate_claim "$1"
+}
 # Did the line reach session <id>? Its transcript holds it as, or inside, a user entry. A typed slash command is recorded with its
 # arguments apart from its name, so the arguments are what is looked for.
 hh_pickup_seen() {  # hh_pickup_seen <session id> <typed line>
@@ -536,23 +547,25 @@ hh_pickup_seen() {  # hh_pickup_seen <session id> <typed line>
 # recorded one (a pane id is handed out again by a restarted tmux server, and an owner's shell outlives its Claude); the identity is
 # checked again before every send, since the wait for an idle pane can last minutes. Without a session record before the /clear nothing
 # can be confirmed: the rotation goes on by the screen alone and HH_ROTATE_UNCONFIRMED is 1.
-#   hh_rotate_pane <pane> <socket, or empty> <still s> <max s> <settle s> <verify cmd> <pickup cmd> <claude pid>
+#   hh_rotate_pane <pane> <socket, or empty> <still s> <max s> <settle s> <verify cmd> <pickup cmd> <claude pid> <note>
 # <verify cmd> returns 0 while the pane is still the recorded one (it says so itself when not); <pickup cmd> prints the line to send,
 # asked after the clear. Returns 0 rotated; 1 never idle (nothing sent); 5 a dialog (nothing sent); 6 not the recorded pane (nothing
 # sent); 7 cleared but never idle again (pickup line not sent); 8 the /clear did not take effect (pickup line not sent); 9 the pickup
 # line was typed, once, and the new session does not show it; 10 the session was cleared since the rotation was asked for (nothing sent).
 HH_ROTATE_UNCONFIRMED=0
 hh_rotate_pane() {
-  local pane="$1" sock="$2" still="$3" max="$4" settle="$5" verify="$6" pickup="$7" cpid="$8" rc seen new="" line i
+  local pane="$1" sock="$2" still="$3" max="$4" settle="$5" verify="$6" pickup="$7" cpid="$8" note="$9" rc seen new="" line i
   HH_ROTATE_UNCONFIRMED=0
   seen=$(hh_session_record "$cpid" .sessionId)   # the session the rotation was asked for
   [ -n "$seen" ] || HH_ROTATE_UNCONFIRMED=1
+  mkdir -p "${note%/*}"; printf '%s\n' "$cpid" > "$note"   # owed until this rotation types its own /clear
   wait_idle "$pane" "$still" "$max" "$sock"; rc=$?
   case "$rc" in 0) ;; 3) return 5 ;; *) return 1 ;; esac
   "$verify" || return 6
   # cleared by hand, or by an earlier rotation's late /clear, while this one waited: that session has been cleared already
   new=$(hh_session_record "$cpid" .sessionId)
-  [ -z "$seen" ] || [ -z "$new" ] || [ "$new" = "$seen" ] || return 10
+  [ -z "$seen" ] || [ -z "$new" ] || [ "$new" = "$seen" ] || { rm -f "$note"; return 10; }
+  hh_rotate_claim "$note" || return 10   # the session hook took it: a clear ran just now and the line is given
   hh_tmux_on "$sock" send-keys -t "$pane" -l '/clear'; hh_tmux_on "$sock" send-keys -t "$pane" Enter
   sleep "$settle"
   # the UI left /clear on the input line (the last non-blank line of the pane is the footer): clear it and type it again, once
@@ -565,7 +578,13 @@ hh_rotate_pane() {
   if [ -n "$seen" ]; then
     i=0
     while new=$(hh_session_record "$cpid" .sessionId); [ -z "$new" ] || [ "$new" = "$seen" ]; do
-      [ "$i" -lt "$max" ] || return 8
+      if [ "$i" -ge "$max" ]; then
+        printf '%s\n' "$cpid" > "$note"   # the /clear may still run: the session is then given its line by the hook
+        new=$(hh_session_record "$cpid" .sessionId)
+        # ...unless it ran just now, before the note was back: then this rotation goes on and types it
+        [ -n "$new" ] && [ "$new" != "$seen" ] && hh_rotate_claim "$note" && break
+        return 8
+      fi
       hh_pane_there "$sock" "$pane" || return 1
       sleep 1; i=$((i + 1))
     done
@@ -811,6 +830,28 @@ hh_pickup_line() {  # hh_pickup_line <project name> <project root> <agent>
   fi
   printf 'You are %s-%s. Read %s from the top: its START HERE block is your prompt, and %s/%s/team/%s/ holds your role and the rules. Report to %s. Wait for its first message before any work.' \
     "$1" "$3" "$(hh_handoff_path "$2" "$3")" "$2" "$HH_STATE_DIR" "$3" "$(hh_orchestrator_name "$2")"
+}
+hub_pickup_line() {  # hub_pickup_line <hub root> <hub name>
+  local f text own pl
+  pl=$(hh_plugin_name) || return 1
+  own="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/rules/hub-pickup.md"
+  if hh_away_for_hub "$1"; then
+    f=$own; echo "$HH_PREFIX: the owner is away: custom/ is not read for the hub's pickup line; the plugin's own is used" >&2
+  else f=$(hh_custom_file rules/hub-pickup.md 2>/dev/null) || f=$own; fi
+  text=$(cat "$f" 2>/dev/null)
+  case "$text" in ''|*[[:cntrl:]]*) echo "$HH_PREFIX: ignoring $f: the pickup line is one line of plain text" >&2; text=$(cat "$own") ;; esac
+  [ "${#text}" -le 1000 ] || { echo "$HH_PREFIX: ignoring $f: the pickup line is at most 1000 characters" >&2; text=$(cat "$own"); }
+  local h="$1/$HH_HUB_DIR/memory/hub-handoff.md" n="$2" lead
+  text=${text//\{plugin\}/$pl}; text=${text//\{name\}/$n}; text=${text//\{handoff\}/$h}
+  # An allowlist: what is typed into the hub's own prompt box starts with a letter or digit (a message), or with exactly /<plugin>: (this
+  # plugin's skill). A "!" starts bash mode, and "/login", "/plugin" and the rest are commands; a custom/ file an away agent rewrote must
+  # not reach them.
+  lead=${text#"${text%%[![:space:]]*}"}
+  case "$lead" in
+    [A-Za-z0-9]*) ;;
+    *) [ "${text#"/$pl:"}" != "$text" ] || { echo "$HH_PREFIX: ignoring $f: the pickup line starts with a letter or digit, or with /$pl:" >&2; text=$(cat "$own"); text=${text//\{plugin\}/$pl}; text=${text//\{name\}/$n}; text=${text//\{handoff\}/$h}; } ;;
+  esac
+  printf '%s' "$text"
 }
 # What an agent resumed with its own session (hh-spawn --respawn --resume) is typed instead of the pickup line: its session
 # already holds the work, so it is told only why it was restarted and where its handoff is.
