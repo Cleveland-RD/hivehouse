@@ -563,9 +563,11 @@ hh_pickup_seen() {  # hh_pickup_seen <session id> <typed line>
 HH_ROTATE_UNCONFIRMED=0
 hh_rotate_pane() {
   local rc
+  HH_ROTATE_TOOK=0
   hh_rotate_steps "$@"; rc=$?
-  # after any failure the next clear still gets the line from the hook; "cleared since" (10) leaves the note as it is
-  case "$rc" in 0|10) ;; *) [ -z "${9:-}" ] || printf '%s\n' "$8" > "$9" ;; esac
+  # a note this rotation took itself goes back after a failure, so that the next clear still gets the line from the hook. A note it
+  # never took is as it should be: still there, or taken by the hook, which has then given the line. 8 has put it back already.
+  case "$rc" in 0|8) ;; *) [ "$HH_ROTATE_TOOK" = 0 ] || printf '%s\n' "$8" > "$9" ;; esac
   return "$rc"
 }
 hh_rotate_steps() {
@@ -580,7 +582,10 @@ hh_rotate_steps() {
   # cleared by hand, or by an earlier rotation's late /clear, while this one waited: that session has been cleared already
   new=$(hh_session_record "$cpid" .sessionId)
   [ -z "$seen" ] || [ -z "$new" ] || [ "$new" = "$seen" ] || return 10
-  [ -z "$note" ] || hh_rotate_claim "$note" || return 10   # the session hook took it: a clear ran just now and the line is given
+  if [ -n "$note" ]; then
+    hh_rotate_claim "$note" || return 10   # the session hook took it: a clear ran just now and the line is given
+    HH_ROTATE_TOOK=1
+  fi
   hh_tmux_on "$sock" send-keys -t "$pane" -l '/clear'; hh_tmux_on "$sock" send-keys -t "$pane" Enter
   sleep "$settle"
   # the UI left /clear on the input line (the last non-blank line of the pane is the footer): clear it and type it again, once

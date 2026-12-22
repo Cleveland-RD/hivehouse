@@ -17,9 +17,12 @@ note="$T_TMP/note"
 ending() {  # ending <what happens>: the rotation function over stubs; prints "<exit>:<note left or not>"
   rm -f "$note" "$T_TMP/sid" "$T_TMP/n"
   ( echo s1 > "$T_TMP/sid"; how=$1
-    wait_idle() { echo x >> "$T_TMP/n"; [ "$how" != cleared-before ] || echo s2 > "$T_TMP/sid"; [ "$how" != busy-after ] || [ "$(grep -c . "$T_TMP/n")" -lt 2 ]; }
+    wait_idle() { echo x >> "$T_TMP/n"
+      # the session hook takes the note during the wait, and the wait then ends busy or on a dialog
+      case "$how" in given-busy) hh_rotate_claim "$note"; return 1 ;; given-dialog) hh_rotate_claim "$note"; return 3 ;; busy) return 1 ;; esac
+      [ "$how" != cleared-before ] || echo s2 > "$T_TMP/sid"; [ "$how" != busy-after ] || [ "$(grep -c . "$T_TMP/n")" -lt 2 ]; }
     hh_session_record() { cat "$T_TMP/sid"; }
-    hh_tmux_on() { case "$*" in *' /clear') echo s2 > "$T_TMP/sid" ;; esac; }
+    hh_tmux_on() { case "$*" in *' /clear') [ "$how" = no-clear ] || echo s2 > "$T_TMP/sid" ;; esac; }
     hh_pane_text() { :; }; hh_pane_there() { true; }; sleep() { :; }
     hh_pickup_seen() { [ "$how" != unseen ]; }
     v() { true; }; p() { echo line; }
@@ -30,6 +33,11 @@ assert_eq "rotated: nothing" "$(ending fine)" "0:nothing"
 assert_eq "cleared, never idle again, no line typed: still owed" "$(ending busy-after)" "7:owed"
 assert_eq "typed and not seen: still owed" "$(ending unseen)" "9:owed"
 assert_eq "cleared since: left for the hook, which may not have run yet" "$(ending cleared-before)" "10:owed"
+
+assert_eq "never idle, nothing typed: still owed" "$(ending busy)" "1:owed"
+assert_eq "the /clear did not take effect: still owed" "$(ending no-clear)" "8:owed"
+assert_eq "the hook gave it and the wait then ends busy: nothing more is owed" "$(ending given-busy)" "1:nothing"
+assert_eq "the hook gave it and the wait then ends on a dialog: nothing more is owed" "$(ending given-dialog)" "5:nothing"
 
 echo "-- the hub's hook: the line a rotation would type, and the log says it was given"
 H="$T_TMP/work"; mkdir -p "$H"; H=$(cd "$H" && pwd -P); P="$H/$T_HUB"
