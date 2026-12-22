@@ -521,7 +521,7 @@ hh_rotate_lock() {  # hh_rotate_lock <project root> <agent>: taken for this proc
   hh_die 4 "a rotation of $2 is already pending (process $(hh_json_get "$l/holder.json" .pid)): nothing was started"
 }
 # Who types the pickup line after a clear. A rotation leaves a note, the Claude pid it is for, while its pickup line is owed by
-# somebody else than itself: from its start until it types its own /clear, and again when that /clear has not taken effect in time. A
+# somebody else than itself: from its start until it types its own /clear, and again after it has failed. A
 # session cleared while the note is there gets the line from the SessionStart hook. Whoever renames the note away owes the line, so
 # there is exactly one.
 hh_rotate_claim() { mv "$1" "$1.$$" 2>/dev/null && rm -f "$1.$$"; }   # hh_rotate_claim <note>: 0 for the one caller that took it
@@ -531,14 +531,22 @@ hh_rotate_owed() {  # hh_rotate_owed <note>: 0, once, when the note is for the C
   a=$(hh_claude_ancestor) && [ "$(cat "$1" 2>/dev/null)" = "$a" ] || return 1
   hh_rotate_claim "$1"
 }
-# Did the line reach session <id>? Its transcript holds it as, or inside, a user entry. A typed slash command is recorded with its
+# The hook gave the line: the log's last word is that, not the failure before it.
+hh_rotate_given() {  # hh_rotate_given <rotate.log> <name>
+  printf '%s rotated %s (the session hook gave the pickup line)\n' "$(hh_now)" "$2" >> "$1"
+}
+# Did the line reach session <id>? Its transcript holds it as, or inside, a user entry, or, typed while a turn was starting, as a
+# queued_command attachment of the person at the pane (seen in Claude Code 2.1.354). A typed slash command is recorded with its
 # arguments apart from its name, so the arguments are what is looked for.
 hh_pickup_seen() {  # hh_pickup_seen <session id> <typed line>
   local t n="$2"
   case "$n" in /*) n=${n#* } ;; esac
   n=${n:0:80}
   t=$(hh_session_transcript "$1") || return 1
-  "${HH_JQ:-jq}" -e -n --arg n "$n" 'first(inputs | select(.type == "user") | .message.content
+  "${HH_JQ:-jq}" -e -n --arg n "$n" 'first(inputs
+      | if .type == "user" then .message.content
+        elif .type == "attachment" and .attachment.type == "queued_command" and (.attachment.origin.kind // "human") == "human" then .attachment.prompt
+        else empty end
       | if type == "string" then . else ([.[]? | .text? // empty] | join("")) end | select(contains($n))) | true' "$t" >/dev/null 2>&1
 }
 # THE one rotation of a pane, for hh-rotate (an agent) and hh-hub rotate (the hub): wait until the pane is idle, check it is still the
@@ -554,6 +562,13 @@ hh_pickup_seen() {  # hh_pickup_seen <session id> <typed line>
 # line was typed, once, and the new session does not show it; 10 the session was cleared since the rotation was asked for (nothing sent).
 HH_ROTATE_UNCONFIRMED=0
 hh_rotate_pane() {
+  local rc
+  hh_rotate_steps "$@"; rc=$?
+  # after any failure the next clear still gets the line from the hook; "cleared since" (10) leaves the note as it is
+  case "$rc" in 0|10) ;; *) [ -z "${9:-}" ] || printf '%s\n' "$8" > "$9" ;; esac
+  return "$rc"
+}
+hh_rotate_steps() {
   local pane="$1" sock="$2" still="$3" max="$4" settle="$5" verify="$6" pickup="$7" cpid="${8:-}" note="${9:-}" rc seen new="" line i
   HH_ROTATE_UNCONFIRMED=0
   seen=$(hh_session_record "$cpid" .sessionId)   # the session the rotation was asked for
@@ -564,7 +579,7 @@ hh_rotate_pane() {
   "$verify" || return 6
   # cleared by hand, or by an earlier rotation's late /clear, while this one waited: that session has been cleared already
   new=$(hh_session_record "$cpid" .sessionId)
-  [ -z "$seen" ] || [ -z "$new" ] || [ "$new" = "$seen" ] || { [ -z "$note" ] || rm -f "$note"; return 10; }
+  [ -z "$seen" ] || [ -z "$new" ] || [ "$new" = "$seen" ] || return 10
   [ -z "$note" ] || hh_rotate_claim "$note" || return 10   # the session hook took it: a clear ran just now and the line is given
   hh_tmux_on "$sock" send-keys -t "$pane" -l '/clear'; hh_tmux_on "$sock" send-keys -t "$pane" Enter
   sleep "$settle"

@@ -22,8 +22,10 @@ if [ -n "$cwd" ] && [ -d "$cwd/$HH_HUB_DIR" ] && [ ! -L "$cwd/$HH_HUB_DIR" ]; th
   fi
   # cleared while its rotation was waiting, or after that rotation gave up: the line it would have typed
   if [ "$(printf '%s' "$input" | jq -r '.source // empty' 2>/dev/null)" = clear ] && [ -n "$root" ] && hh_rotate_owed "$root/$HH_HUB_DIR/rotate-owed"; then
-    line=$(hub_pickup_line "$root" "$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .name)")
+    # HH_PROJECT as hh-hub rotate sets it, so that the hub's own custom/ pickup line is the one read
+    line=$(HH_PROJECT="$root" hub_pickup_line "$root" "$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .name)")
     printf '%s\n' "${line#"/$plugin:"* }"
+    hh_rotate_given "$root/$HH_HUB_DIR/rotate.log" "$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .name)"
   fi
   printf 'This session is the owner'"'"'s hivehouse hub (%s/%s). Before anything else, invoke the %s:hub skill with the Skill tool and follow it.\n' "$cwd" "$HH_HUB_DIR" "$plugin"
   exit 0
@@ -32,6 +34,6 @@ hh_hook_session || exit 0   # sets HK_PROJECT and HK_AGENT: this very pane and C
 field() { printf '%s' "$input" | jq -r --arg k "$1" '.[$k] // empty' 2>/dev/null; }
 hh_write_session "$HK_PROJECT" "$HK_AGENT" "$(field session_id)" "$(field transcript_path)" "$(field source)" || exit 0
 [ "$(field source)" != clear ] || ! hh_rotate_owed "$HK_PROJECT/$HH_STATE_DIR/team/$HK_AGENT/rotate-owed" \
-  || { hh_pickup_line "$(basename "$HK_PROJECT")" "$HK_PROJECT" "$HK_AGENT"; echo; }
+  || { hh_pickup_line "$(basename "$HK_PROJECT")" "$HK_PROJECT" "$HK_AGENT"; echo; hh_rotate_given "$HK_PROJECT/$HH_STATE_DIR/rotate.log" "$HK_AGENT"; }
 "$(dirname "$0")/hh-disk" --hook --min-gb "${CLAUDE_PLUGIN_OPTION_MIN_FREE_GB:-20}" --path "$HK_PROJECT" 2>/dev/null || true
 exit 0
