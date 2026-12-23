@@ -239,6 +239,14 @@ never0 "$(pick '  enter to select · esc to cancel' '   a notice' '   another no
 q=$(printf '%s\n' '⏺ The task asks: do you want to stop?' '  Press enter to confirm it, the text says.' | idle); assert_eq "a reply that words a question, with no box on the screen, is no dialog" "$q" "1"
 q=$(box '────────────────────────' '❯ explain this' '  enter to select · esc to cancel' | idle); assert_eq "an echoed line at column 0 is no dialog cursor" "$q" "0"
 
+# ---- no box: the rule above a footer is enough, a conversation before it on the screen or not ----
+plain=$(printf '%s\n' '⏺ done' '✻ Worked for 1s' '────────────────────────' ' Do you want to proceed?' ' something new' '' ' Esc to cancel')
+assert_eq "a dialog with no cursor row under a conversation, known by its rule" "$(printf '%s\n' "$plain" | idle)" "3"
+# a mark is one at column 0: an indented one is the dialog's own words
+ind=$(box '⏺ done' '────────────────────────' '  Run this?' '    $ grep x' '    ⏺ y' '  ❯ 1. Yes' '    2. No' '  enter to confirm · esc to cancel')
+assert_eq "an indented mark inside a dialog above the box does not end the walk" "$(printf '%s\n' "$ind" | idle)" "3"
+assert_contains "...and its text starts at its own top" "$(j "$(printf '%s\n' "$ind" | hh_dialog_parse)" .text)" "Run this?"
+
 # ---- one predicate: a screen is a dialog to what waits for idle exactly where it can be read ----
 split=""
 for f in "$F"/*.ansi; do
