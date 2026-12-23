@@ -583,8 +583,9 @@ hub_attach() {  # hub_attach <session>: attach from a terminal; inside tmux or w
   elif [ -t 0 ] && [ -t 1 ]; then exec tmux ${HH_TMUX_SOCKET:+-S "$HH_TMUX_SOCKET"} attach-session -t "=$1"
   else echo "$HH_PREFIX: attach with: $tm attach -t $1"; fi
 }
+remote_words() { ! hh_remote_control_on || printf ' --remote-control %q' "$1"; }   # remote_words <name>: for a printed claude line
 hub_start() {
-  local root hubn sess tm
+  local root hubn sess tm remote=()
   [ $# -eq 0 ] || hh_die 64 "$USAGE"
   root=$(hub_root) || exit $?
   hubn=$(hub_chosen_name "$root") || exit $?
@@ -600,13 +601,14 @@ hub_start() {
     echo "$HH_PREFIX: the hub is running in tmux session $hubn"; hub_attach "$hubn"; return
   fi
   hh_tmux has-session -t "=$hubn" 2>/dev/null && hh_die 4 "a tmux session named $hubn exists and is not the hub (hub.json records no running hub in it): exit it, or give the hub another name with hh-hub name"
+  ! hh_remote_control_on || remote=(--remote-control "$hubn")
   if [ -n "${TMUX:-}" ]; then   # tmux does not nest: the owner starts it from here
     echo "$HH_PREFIX: you are inside tmux. Start the hub beside this session, then switch to it:"
-    printf '%s new-session -d -s %q -c %q -e HH_PROJECT=%q env -u HH_AWAY_BYPASS -u HH_AWAY_HUB -u HH_AWAY_MCP_ALLOW claude --name %q /%s:hub\n' "$tm" "$hubn" "$root" "$root" "$hubn" "$PLUGIN"
+    printf '%s new-session -d -s %q -c %q -e HH_PROJECT=%q env -u HH_AWAY_BYPASS -u HH_AWAY_HUB -u HH_AWAY_MCP_ALLOW claude --name %q%s /%s:hub\n' "$tm" "$hubn" "$root" "$root" "$hubn" "$(remote_words "$hubn")" "$PLUGIN"
     echo "$tm switch-client -t $hubn"
     return 0
   fi
-  hh_tmux new-session -d -s "$hubn" -c "$root" -e "HH_PROJECT=$root" env -u HH_AWAY_BYPASS -u HH_AWAY_HUB -u HH_AWAY_MCP_ALLOW claude --name "$hubn" "/$PLUGIN:hub" \
+  hh_tmux new-session -d -s "$hubn" -c "$root" -e "HH_PROJECT=$root" env -u HH_AWAY_BYPASS -u HH_AWAY_HUB -u HH_AWAY_MCP_ALLOW claude --name "$hubn" ${remote[@]+"${remote[@]}"} "/$PLUGIN:hub" \
     || hh_die 1 "tmux could not start the session $hubn"
   echo "$HH_PREFIX: the hub started in tmux session $hubn"; hub_attach "$hubn"
 }
@@ -1108,7 +1110,7 @@ wake)
   project_mode "$HOME_DIR"
   chrome_away_only wake
   hh_is_session_name "$O_NAME" || hh_die 4 "$name's orchestrator name is not one hivehouse will type"
-  args=(--resume "$O_SID" --name "$O_NAME"); [ -z "$MODE" ] || args+=(--permission-mode "$MODE")
+  args=(--resume "$O_SID" --name "$O_NAME"); ! hh_remote_control_on || args+=(--remote-control "$O_NAME"); [ -z "$MODE" ] || args+=(--permission-mode "$MODE")
   launch "$root" "$name" wake "$O_ROOT" \
     "You are $O_NAME, resumed by $hn after a restart. Register again with hh-spawn --self --agent $O_AGENT --hub $hn, run hh-context --all, and run hh-spawn --respawn <agent> for each agent it marks (not running). Then send $hn one line, first word BACK: which agents are back and what you were doing." \
     "" "${O_AGENT:-orchestrator}" "${args[@]}" ;;
@@ -1136,7 +1138,7 @@ start)
   hh_is_typed_path "$tf" || hh_die 4 "the task's path is not one hivehouse will type: $tf"
   project_mode "$HOME_DIR"
   chrome_away_only start   # Chrome is granted down only by the hub (project_mode has just proven the caller is the recorded, marked hub), here and in wake
-  args=(--name "$name-orchestrator"); [ -z "$MODEL" ] || args+=(--model "$MODEL"); [ -z "$MODE" ] || args+=(--permission-mode "$MODE")
+  args=(--name "$name-orchestrator"); ! hh_remote_control_on || args+=(--remote-control "$name-orchestrator"); [ -z "$MODEL" ] || args+=(--model "$MODEL"); [ -z "$MODE" ] || args+=(--permission-mode "$MODE")
   if [ "$overnight" = 1 ]; then sline=$(overnight_line "$id" "$tf" "$hn"); else sline="/$PLUGIN:start Task $id: read $tf. It came from the owner through $hn."; fi
   launch "$root" "$name" start "$HOME_DIR" "$sline" "$id" orchestrator "${args[@]}" ;;
 
@@ -1520,8 +1522,8 @@ back)
   hubn=$(hub_chosen_name "$root" 2>/dev/null || echo hub)
   hub_session_note "$hubn"
   tm=$(tmux_word)
-  if [ -n "$sid" ]; then printf '%s new-session -s %q -c %q -e HH_PROJECT=%q env -u HH_AWAY_BYPASS -u HH_AWAY_HUB -u HH_AWAY_MCP_ALLOW claude --resume %q\n' "$tm" "$hubn" "$root" "$root" "$sid"
-  else printf '%s new-session -s %q -c %q -e HH_PROJECT=%q env -u HH_AWAY_BYPASS -u HH_AWAY_HUB -u HH_AWAY_MCP_ALLOW claude --name %q /%s:hub\n' "$tm" "$hubn" "$root" "$root" "$hubn" "$PLUGIN"; fi ;;
+  if [ -n "$sid" ]; then printf '%s new-session -s %q -c %q -e HH_PROJECT=%q env -u HH_AWAY_BYPASS -u HH_AWAY_HUB -u HH_AWAY_MCP_ALLOW claude --resume %q%s\n' "$tm" "$hubn" "$root" "$root" "$sid" "$(remote_words "$hubn")"
+  else printf '%s new-session -s %q -c %q -e HH_PROJECT=%q env -u HH_AWAY_BYPASS -u HH_AWAY_HUB -u HH_AWAY_MCP_ALLOW claude --name %q%s /%s:hub\n' "$tm" "$hubn" "$root" "$root" "$hubn" "$(remote_words "$hubn")" "$PLUGIN"; fi ;;
 
 decide)
   # A decision the hub made for the owner, recorded word for word. Only while the owner's delegate file is valid for this

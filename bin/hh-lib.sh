@@ -62,6 +62,10 @@ hh_option_value() {  # hh_option_value <key> [<value the skill passed>]: the pas
   hh_option_saved "$k" && return 0
   hh_option_default "$k"
 }
+# Remote Control names (option remote_control, off by default): a Claude hivehouse starts, or prints a line to start, is then given
+# --remote-control <its own name>. The name is never left out: the flag's value is optional, and it would take the next word for one.
+hh_remote_control_on() { [ "$(hh_option_value remote_control 2>/dev/null)" = true ]; }
+hh_remote_control_items() { ! hh_remote_control_on || printf 'arg --remote-control\narg %s\n' "$1"; }   # hh_remote_control_items <name>: as hh_away_hub_items prints them
 hh_die()  { echo "$HH_PREFIX: $2" >&2; exit "$1"; }
 # A session hivehouse launched in bypass while the owner is away carries HH_AWAY_BYPASS=1. Whatever leaves the machine or ends the
 # run for good is refused to it. This is a second layer: a Bash command can unset the variable for itself, so hh-away-hook is the guard.
@@ -1812,8 +1816,8 @@ hh_bypass_launch() {  # hh_bypass_launch <project root> [chrome: 1 grants it]: H
 # The one place the start line hh-hub away prints and hh-hub away-args are built from, so the two cannot drift.
 hh_away_hub_items() {  # hh_away_hub_items <hub root> <hub name> <mcp allow list> <session id or empty> <plugin name>
   printf 'env HH_AWAY_BYPASS=1\nenv HH_PROJECT=%s\nenv HH_AWAY_HUB=%s\nenv HH_AWAY_MCP_ALLOW=%s\n' "$1" "$1" "$3"
-  if [ -n "$4" ]; then printf 'arg --permission-mode\narg bypassPermissions\narg --no-chrome\narg --resume\narg %s\n' "$4"
-  else printf 'arg --name\narg %s\narg --permission-mode\narg bypassPermissions\narg --no-chrome\narg /%s:hub\n' "$2" "$5"; fi
+  if [ -n "$4" ]; then printf 'arg --permission-mode\narg bypassPermissions\narg --no-chrome\narg --resume\narg %s\n' "$4"; hh_remote_control_items "$2"
+  else printf 'arg --name\narg %s\n' "$2"; hh_remote_control_items "$2"; printf 'arg --permission-mode\narg bypassPermissions\narg --no-chrome\narg /%s:hub\n' "$5"; fi
 }
 hh_is_number() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }   # hh_is_number <value>: digits only
 # A model or an effort as hivehouse passes one to claude: letters, digits, '.', '_', '[', ']' and '-', not starting with '-'.
