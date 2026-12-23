@@ -103,9 +103,12 @@ for s in start overnight; do
   assert_contains "...and the form" "$text" "<branch_prefix>/<short-description>"
 done
 assert_contains "the start skill asks for an empty prefix, once" "$(cat "$HH_REPO_ROOT/skills/start/SKILL.md")" "ask the owner for it once"
-night=$(cat "$HH_REPO_ROOT/skills/overnight/SKILL.md")
-assert_contains "overnight, with nobody to ask, takes the prefix from the approved plan" "$night" "from the plan the owner approved"
-assert_contains "...and asks while planning only" "$night" "never during the night"
+# overnight: the names are settled while the owner is still there, in the steps every night goes through (section 4 is for a remote host only)
+step() { awk -v h="## $1. " 'index($0, "## ") == 1 {p = index($0, h) == 1} p' "$HH_REPO_ROOT/skills/overnight/SKILL.md" | tr '\n' ' '; }
+assert_contains "overnight step 1 asks for an empty prefix" "$(step 1)" "branch_prefix"
+assert_contains "...the queue of step 2 names each branch" "$(step 2)" "each branch name"
+assert_contains "...and step 5 takes them from it, asking nothing" "$(step 5)" "from the approved queue, never from a question"
+assert_contains "...the remote step points at the same queue" "$(step 4)" "from the approved queue"
 row=$(grep -F '| `branch_pattern` |' "$HH_REPO_ROOT/docs/customise.md")
 assert_contains "docs: a remote host's own setting decides there" "$row" "remote host"
 assert_contains "docs: one pattern serves every project, several joined with '|'" "$row" "every project"
