@@ -56,7 +56,7 @@ export type HubTask = {
 // the owner's own text is not); saves_rule: choosing it saves a permission rule; fingerprint: the screen the owner was
 // shown, which `hh-hub answer` checks before it sends a key.
 export type HubDialogOption = { n: number; label: string; detail: string; offered: boolean; saves_rule: boolean }
-export type HubDialog = { kind: 'numbered' | 'menu' | 'none'; text: string; options: HubDialogOption[]; cursor: number | null; esc: boolean; fingerprint: string }
+export type HubDialog = { kind: 'numbered' | 'menu' | 'none'; text: string; options: HubDialogOption[]; cursor: number | null; esc: boolean; multi?: boolean; fingerprint: string }
 
 export type HubView = {
   root: string

@@ -143,14 +143,16 @@ async function answerDialog($: EngineInterface, project: string, agent: string, 
     if (r.exitCode === 0) {
       let option = choice
       let gone = true
+      let next = false
       try {
-        const a = JSON.parse(r.stdout) as { option?: string; dialog_gone?: boolean }
+        const a = JSON.parse(r.stdout) as { option?: string; dialog_gone?: boolean; dialog_changed?: boolean }
         option = a.option ?? choice
         gone = a.dialog_gone !== false
+        next = a.dialog_changed === true
       } catch {
         // the key was sent; only its words are unknown
       }
-      $.ui.toast(`${who}: answered "${option}"${gone ? '' : ' (the dialog is still on its screen)'}`)
+      $.ui.toast(`${who}: answered "${option}"${gone ? '' : next ? ' (the next question is up)' : ' (the dialog is still on its screen)'}`)
     } else $.ui.toast(`${who}: ${lastLine(r.stderr)}`)
   } finally {
     await update($, acting, () => '')
@@ -513,7 +515,8 @@ export const register: Register = (on, options) => {
       const d = v.dialogs[key]
       if (!d) return null
       const lines = d.text.split('\n').filter(l => !/^[\s─╌]*$/.test(l)).slice(-14)
-      const offered = d.options.filter(o => o.offered)
+      // a question that takes several answers: `hh-hub answer` refuses every digit, so no button is drawn for one
+      const offered = d.multi ? [] : d.options.filter(o => o.offered)
       const answer = (choice: string) => () => void answerDialog($, project, agent, choice, d.fingerprint)
       return (
         <Box flexDirection="column" paddingLeft={3}>
@@ -543,7 +546,9 @@ export const register: Register = (on, options) => {
                 {`${o.n}. ${o.label} ${o.detail}`}
               </Text>
             ))}
-          {d.options.some(o => !o.offered) || offered.length === 0 ? (
+          {d.multi ? (
+            <Text color="yellow">this question takes several answers: answer it in the pane</Text>
+          ) : d.options.some(o => !o.offered) || offered.length === 0 ? (
             <Text color="yellow">
               {d.options.length === 0 ? 'answer it in the pane' : `${d.options.filter(o => !o.offered).map(o => o.label).join(', ') || 'this dialog'}: answer it in the pane`}
             </Text>
