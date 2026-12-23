@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Remote Control names (option remote_control, off by default). Every Claude hivehouse starts, and every line it prints to start
 # one, is compared as a whole: with the option off it is the line without the flag, with it on the session's own name is passed
-# as `--remote-control <name>` after --name (on a resumed hub line, which has no --name, after --resume's id).
+# as `--remote-control=<name>` after --name (on a resumed hub line, which has no --name, after --resume's id). Joined, because
+# the flag's value is optional: as a word of its own, a name that starts with '-' is read by claude as a flag.
 . "$(dirname "$0")/lib.sh"
 . "$HH_REPO_ROOT/bin/hh-lib.sh"
 t_setup
@@ -65,24 +66,24 @@ for v in unset '""' false '"false"' '"yes"' 1; do opt "$v"; printed_off "$v"; do
 
 opt true
 resumed
-assert_eq "on: away, resumed" "$(printed away --until +1h)" "$AWAY --permission-mode bypassPermissions --no-chrome --resume sess-hub-1 --remote-control lead"
-assert_eq "on: back, resumed" "$(printed back)" "$BACK --resume sess-hub-1 --remote-control lead"
-[ -z "$DB" ] || assert_eq "on: away-args, resumed" "$(items)" "--permission-mode|bypassPermissions|--no-chrome|--resume|sess-hub-1|--remote-control|lead|"
+assert_eq "on: away, resumed" "$(printed away --until +1h)" "$AWAY --permission-mode bypassPermissions --no-chrome --resume sess-hub-1 --remote-control=lead"
+assert_eq "on: back, resumed" "$(printed back)" "$BACK --resume sess-hub-1 --remote-control=lead"
+[ -z "$DB" ] || assert_eq "on: away-args, resumed" "$(items)" "--permission-mode|bypassPermissions|--no-chrome|--resume|sess-hub-1|--remote-control=lead|"
 fresh
-assert_eq "on: away, new: the prompt stays the last word" "$(printed away --until +1h)" "$AWAY --name lead --remote-control lead --permission-mode bypassPermissions --no-chrome /$T_PLUGIN:hub"
-assert_eq "on: back, new: the prompt stays the last word" "$(printed back)" "$BACK --name lead --remote-control lead /$T_PLUGIN:hub"
-[ -z "$DB" ] || assert_eq "on: away-args, new" "$(items)" "--name|lead|--remote-control|lead|--permission-mode|bypassPermissions|--no-chrome|/$T_PLUGIN:hub|"
-assert_eq "on: the hub's start, printed" "$(started)" "$START --name lead --remote-control lead /$T_PLUGIN:hub"
+assert_eq "on: away, new: the prompt stays the last word" "$(printed away --until +1h)" "$AWAY --name lead --remote-control=lead --permission-mode bypassPermissions --no-chrome /$T_PLUGIN:hub"
+assert_eq "on: back, new: the prompt stays the last word" "$(printed back)" "$BACK --name lead --remote-control=lead /$T_PLUGIN:hub"
+[ -z "$DB" ] || assert_eq "on: away-args, new" "$(items)" "--name|lead|--remote-control=lead|--permission-mode|bypassPermissions|--no-chrome|/$T_PLUGIN:hub|"
+assert_eq "on: the hub's start, printed" "$(started)" "$START --name lead --remote-control=lead /$T_PLUGIN:hub"
 
 # ---- the hub's own start, run ----
 hubrun() { local p; hub start >/dev/null 2>&1; p=$(hh_tmux list-panes -s -t =lead -F '#{pane_id}' 2>/dev/null); argv "$p"; hh_tmux kill-session -t =lead 2>/dev/null; }
 opt unset; assert_eq "off: the hub's start, run" "$(hubrun)" "--name|lead|/$T_PLUGIN:hub|"
-opt true;  assert_eq "on: the hub's start, run" "$(hubrun)" "--name|lead|--remote-control|lead|/$T_PLUGIN:hub|"
+opt true;  assert_eq "on: the hub's start, run" "$(hubrun)" "--name|lead|--remote-control=lead|/$T_PLUGIN:hub|"
 
 # ---- an agent: spawned, respawned, respawned into its own conversation ----
 S="$H/back/$T_STATE"; echo role > "$T_TMP/impl.md"; echo rules > "$T_TMP/RULES.md"
 TAIL="--model|sonnet|--effort|medium|--permission-mode|auto|--allowedTools|<allowed>|--disallowedTools|AskUserQuestion|--settings|<settings>|"
-RC="--remote-control|back-impl|"
+RC="--remote-control=back-impl|"
 spawn() { (cd "$H/back" && hh-spawn "$@" --still 2 --max-wait 15 2>/dev/null); }
 new() { spawn --agent impl --role "$T_TMP/impl.md" --rules "$T_TMP/RULES.md" --model sonnet --effort medium --mode auto; }
 drop() { hh_tmux kill-pane -t "$1" 2>/dev/null; sleep 0.5; }
@@ -96,7 +97,7 @@ rm -f "$S/team/impl/session.json"
 opt true; p=$(spawn --respawn impl); assert_eq "on: an agent, respawned" "$(argv "$p")" "--name|back-impl|$RC$TAIL"; drop "$p"
 keep_session; p=$(spawn --respawn impl --resume); assert_eq "on: an agent, respawned into its conversation" "$(argv "$p")" "--resume|s-kept|--name|back-impl|$RC$TAIL"; drop "$p"
 p=$( (cd "$H/back" && hh-spawn --agent two --role "$T_TMP/impl.md" --rules "$T_TMP/RULES.md" --model sonnet --effort medium --mode auto --still 2 --max-wait 15 2>/dev/null) )
-assert_eq "on: an agent, spawned" "$(argv "$p")" "--name|back-two|--remote-control|back-two|$TAIL"; drop "$p"
+assert_eq "on: an agent, spawned" "$(argv "$p")" "--name|back-two|--remote-control=back-two|$TAIL"; drop "$p"
 
 # ---- orchestrators: woken under the name they were recorded with, started under the project's ----
 kp=$(hh_tmux list-panes -t keep -F '#{pane_id}' | head -1); ki=$(hh_pane_identity "$HH_TMUX_SOCKET" "$kp")
@@ -106,11 +107,21 @@ mkdir -p "$S/team/orchestrator"; jq -nc --arg t "$HH_REPO_ROOT/tests/fixtures/tr
 TAIL="--permission-mode|auto|--disallowedTools|AskUserQuestion|--settings|<settings>|"
 woken() { local p; p=$(hub wake app --mode auto --still 2 --max-wait 15 2>/dev/null); argv "$p"; drop "$p"; }
 opt unset; assert_eq "off: wake" "$(woken)" "--resume|sess-1|--name|app lead|$TAIL"
-opt true;  assert_eq "on: wake, the recorded name" "$(woken)" "--resume|sess-1|--name|app lead|--remote-control|app lead|$TAIL"
+opt true;  assert_eq "on: wake, the recorded name" "$(woken)" "--resume|sess-1|--name|app lead|--remote-control=app lead|$TAIL"
+
+# a recorded name can be written by any session of the project, and one that looks like a flag must stay a name
+jq '(.agents[] | select(.name == "orchestrator")).name_full = "--dangerously-skip-permissions"' "$S/team.json" > "$S/team.json.t" && mv "$S/team.json.t" "$S/team.json"
+opt unset; assert_eq "off: wake, a recorded name that looks like a flag" "$(woken)" "--resume|sess-1|--name|--dangerously-skip-permissions|$TAIL"
+opt true;  assert_eq "on: wake, a recorded name that looks like a flag stays a name" "$(woken)" "--resume|sess-1|--name|--dangerously-skip-permissions|--remote-control=--dangerously-skip-permissions|$TAIL"
+
+# the same for a folder's name, which names its agents
+mk -p; opt true
+p=$( (cd "$H/-p" && hh-spawn --agent impl --role "$T_TMP/impl.md" --rules "$T_TMP/RULES.md" --model sonnet --effort medium --mode auto --still 2 --max-wait 15 2>/dev/null) )
+assert_eq "on: an agent in a folder whose name starts with '-'" "$(argv "$p")" "--name|-p-impl|--remote-control=-p-impl|--model|sonnet|--effort|medium|--permission-mode|auto|--allowedTools|<allowed>|--disallowedTools|AskUserQuestion|--settings|<settings>|"; drop "$p"
 
 id=$(hub task two --text "Write the guide"); id=${id%%$'\t'*}
 startd() { local p; p=$(hub start two "$id" --mode auto --still 2 --max-wait 15 2>/dev/null); argv "$p"; drop "$p"; }
 opt unset; assert_eq "off: start" "$(startd)" "--name|two-orchestrator|$TAIL"
-opt true;  assert_eq "on: start" "$(startd)" "--name|two-orchestrator|--remote-control|two-orchestrator|$TAIL"
+opt true;  assert_eq "on: start" "$(startd)" "--name|two-orchestrator|--remote-control=two-orchestrator|$TAIL"
 
 t_done
