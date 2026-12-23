@@ -4,8 +4,6 @@ t_setup
 r=$(t_repo a)
 assert_eq "repo has a commit" "$(git -C "$r" rev-list --count HEAD)" "1"
 ( T_LOST=/dev/null; FAILS=0; assert_eq "a failing assert fails" "1" "2" >/dev/null; [ "$FAILS" -eq 1 ] ) && ok "harness counts failures" || bad "harness counts failures"
-d="$T_TMP"; ( t_teardown ); [ -e "$d" ] && bad "teardown removes the scratch dir" || ok "teardown removes the scratch dir"
-T_TMP="$d"
 
 # ---- a failure in a subshell is not lost: the file that had one exits 1 ----
 LIB="$HH_REPO_ROOT/tests/lib.sh"; N="$T_TMP/notes"; mkdir -p "$N" "$T_TMP/r"
@@ -33,4 +31,6 @@ run "printf '. \"$LIB\"\\necho | bad inner\\n' > \"$T_TMP/r/inner.sh\"; bash \"$
 assert_eq "a test file run by a test fails on its own" "$RC" "0"
 printf '. "%s"\necho | bad piped\nt_done\n' "$LIB" > "$T_TMP/r/test_x.sh"; cp "$HH_REPO_ROOT/tests/run.sh" "$T_TMP/r/run.sh"
 TMPDIR="$N" bash "$T_TMP/r/run.sh" test_x.sh >/dev/null 2>&1; assert_status "the runner's exit code turns red" $? 1
+d="$T_TMP"; ( t_teardown ); [ -e "$d" ] && bad "teardown removes the scratch dir" || ok "teardown removes the scratch dir"
+T_TMP="$d"
 t_done
