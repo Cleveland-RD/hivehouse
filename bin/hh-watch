@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What a team may be stalled on, read from what its sessions recorded and written to watch.json: no model, nothing installed, off until
+# What a team may be stalled on, read from what its sessions recorded and written to watch.json (watch.lock while a pass runs): no model, nothing installed, off until
 # somebody runs it. It stops nothing, and types nothing and edits no other file unless the owner switches the watch_continue_line option
 # on (below, continue_line): a script never speaks as the owner otherwise. From the hub's folder
 # it covers every project of the hub; from inside a project, that project's teams.

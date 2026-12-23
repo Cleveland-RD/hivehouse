@@ -7,7 +7,8 @@
 - Records of rotations, closes and the watcher, under `.hivehouse/` (the hub's under `.hivehouse-hub/`): `rotate.log`;
   `rotate.lock` while a rotation, a close or the watcher's continue line holds a session, `rotate-owed` while a pickup
   line is owed to it and `rotate-asked.json` once the Stop hook has asked (an agent's three under `team/<agent>/`);
-  `close.log` and `close.out`; `watch.json`, `watch.lock` and `team/<agent>/continued.json` (the watcher).
+  `rotate.out` (what a rotation running on its own printed) and `window-guess-told.json` (the Stop hook told a guessed window
+  once); `close.log` and `close.out`; `watch.json`, `watch.lock` and `team/<agent>/continued.json` (the watcher).
 - `${HIVEHOUSE_HOME:-~/.hivehouse}` (per user): the registry of running teams, and the heavy-job slot unless the machine has one (below).
 - `<project>/.hivehouse/custom/` and `${HIVEHOUSE_HOME:-~/.hivehouse}/custom/`: your own roles, rules and brief template, which an update of the plugin never replaces ([Customise hivehouse](customise.md#customise-hivehouse)).
 - The machine's heavy-job slot: one for every user, so two people's jobs queue instead of starving each other. An
