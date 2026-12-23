@@ -1,7 +1,7 @@
 # Hub handoff
 
 The hub keeps this file current. After a /clear, the pickup line sends the hub back here: the START HERE block is its prompt.
-Rewrite the START HERE block whole each time, never append to it, and keep it to at most 60 lines; history goes under Log.
+Rewrite the START HERE block whole each time, never append to it, and keep it to at most 60 lines and 12 KB (12288 bytes); history goes under Log.
 The owner's words are private: they never leave .hivehouse-hub/.
 
 ## START HERE

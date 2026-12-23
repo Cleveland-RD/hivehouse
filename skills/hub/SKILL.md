@@ -273,7 +273,7 @@ line, "last rotate: ...", is the last rotation that did not work (never idle, a 
 did not take effect, or the pickup line was not received): tell the owner once. When `hh-hub context` says your session is a
 background job, you cannot be typed into: update the handoff and ask the owner to type `/clear`. At or above `${user_config.rotate_at_percent}`%, which is
 the one rotation level for every session: finish what is in hand, update `.hivehouse-hub/memory/hub-handoff.md` (rewrite its
-START HERE block whole, never append to it, at most 60 lines: the owner's last messages word for word, the open question,
+START HERE block whole, never append to it, at most 60 lines and 12 KB (12288 bytes): the owner's last messages word for word, the open question,
 the rules the next session must follow, promises, open tasks, the beat's job id, what waits on them; template:
 `hh-resolve hub-handoff`), and run `hh-hub rotate` as the last act of that turn. It returns at once, and a second one while a rotation is
 waiting is refused and starts nothing. After your own `/clear`, or a `claude --resume` in the same pane, the session hook

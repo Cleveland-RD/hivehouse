@@ -36,6 +36,9 @@ block is at the top and is the agent's whole prompt after a `/clear`; older bloc
 
 ### The START HERE block
 
+Keep it rewritten whole, at most 12 KB (12288 bytes), and the file at most 65536 bytes: over a cap, run tidy. Tidy waits for
+the owner, so an agent about to rotate does not wait for it: rewrite your own block shorter now, and tell your orchestrator that tidy is needed.
+
 ```markdown
 ## START HERE — <machine/context>, written <weekday date time> (from `date`) by <project>-<agent> (supersedes every block below)
 

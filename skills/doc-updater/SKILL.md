@@ -1,6 +1,6 @@
 ---
 name: doc-updater
-description: Analyzes code changes (staged, diff from main, or full codebase) and scans all documentation for staleness. Identifies outdated docs, presents a batch update proposal for approval, then applies all approved changes. Use when you want to ensure docs stay in sync with code changes.
+description: Analyzes code changes (staged, diff from main, or full codebase) and scans all documentation for staleness. Identifies outdated docs, presents a batch update proposal for approval, then applies all approved changes. It checks docs against code: a team's own stale notes, rulings and handoffs are tidy's. Use when you want to ensure docs stay in sync with code changes.
 ---
 
 # Doc Updater

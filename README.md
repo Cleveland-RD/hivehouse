@@ -101,6 +101,7 @@ optional i-have-adhd plugin unasked, or push anything.
 | `/hivehouse:bubble-review` | reviewer | review a diff by depth, nine bubble categories |
 | `/hivehouse:handoff` | any agent | write the handoff and START HERE block |
 | `/hivehouse:cleanup` | owner | remove what the manifest recorded |
+| `/hivehouse:tidy` | owner, or a session asked to | tidy the written state: stale notes, replaced rulings, long handoffs; shows everything first, moves to an archive, deletes nothing |
 | `/hivehouse:review-plan`, `/hivehouse:doc-updater` | any | moved-in skills |
 | `/hivehouse:docs-health-check` | owner | documentation sweep of the current project, report mode by default (a workflow, not a skill) |
 

@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# What the tidy skill measures with. It reads sizes and changes nothing. Sizes are bytes, never characters.
+#   hh-tidy handoff <file>...   each file's START HERE block and the whole file, against their caps; at a cap is not over. The block
+#                               begins at the first line that begins "## START HERE" (the newest) and ends before the next "## " line;
+#                               a line inside a code fence is neither.
+#   hh-tidy budget <file>...    what a session reads at its start, largest first, against the budget; tokens are bytes / 4, rounded
+#                               up: an estimate
+# Exit: 0 inside the caps, 1 something over, 2 something could not be measured (no such file, unreadable, no block: the others are
+# still printed; it wins over 1), 64 usage.
+set -u
+. "$(dirname "$0")/hh-lib.sh"
+USAGE="usage: hh-tidy handoff <file>... | budget <file>..."
+START_CAP=12288; FILE_CAP=65536; BUDGET=80000
+[ $# -ge 2 ] || hh_die 64 "$USAGE"
+cmd=$1; shift
+over=0; blind=0
+# why <file>: the reason it cannot be measured, or nothing
+why() { if [ ! -e "$1" ]; then echo missing; elif [ ! -f "$1" ] || [ ! -r "$1" ]; then echo "cannot be read"; fi; }
+bytes() { local n; n=$(wc -c < "$1") || return 1; echo $((n + 0)); }
+mark() { [ "$1" -le "$2" ] || printf ' OVER'; }
+block() {  # block <file>: the START HERE block's bytes, or -1 without one
+  perl -e 'my ($in, $n, $fence) = (0, 0, "");
+    while (<STDIN>) {
+      if ($fence eq "") {
+        if (/^ {0,3}(`{3,}|~{3,})/) { $fence = $1 }
+        elsif (/^## /) { last if $in; $in = 1 if /^## START HERE/ }
+      } elsif (/^ {0,3}\Q$fence\E[`~]*[ \t\r]*$/) { $fence = "" }
+      $n += length if $in;
+    }
+    print $in ? $n : -1' < "$1"
+}
+case "$cmd" in
+  handoff)
+    for f in "$@"; do
+      w=$(why "$f"); [ -z "$w" ] && whole=$(bytes "$f") && start=$(block "$f") || { echo "$f: ${w:-cannot be read}"; blind=1; continue; }
+      if [ "$start" -lt 0 ]; then part="no START HERE block"; blind=1
+      else part="START HERE $start of $START_CAP$(mark "$start" $START_CAP)"; [ "$start" -le $START_CAP ] || over=1; fi
+      [ "$whole" -le $FILE_CAP ] || over=1
+      echo "$f: $part, whole $whole of $FILE_CAP$(mark "$whole" $FILE_CAP)"
+    done ;;
+  budget)
+    total=0; lines=""; gone=""
+    for f in "$@"; do
+      w=$(why "$f"); [ -z "$w" ] && n=$(bytes "$f") || { gone="$gone$f: ${w:-cannot be read}"$'\n'; blind=1; continue; }
+      total=$((total + n)); lines="$lines$(((n + 3) / 4)) $f"$'\n'
+    done
+    printf '%s' "$lines" | sort -rn
+    printf '%s' "$gone"
+    t=$(((total + 3) / 4)); [ "$t" -le $BUDGET ] || over=1
+    echo "total: about $t of $BUDGET tokens (estimate: bytes / 4)$(mark $t $BUDGET)" ;;
+  *) hh_die 64 "$USAGE" ;;
+esac
+[ "$blind" = 0 ] || exit 2
+exit $over

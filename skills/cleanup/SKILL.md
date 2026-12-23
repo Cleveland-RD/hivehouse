@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Full owner cleanup of a hivehouse run: preview what the manifest recorded, remove it on the owner's word, and report free disk before and after. Use when the owner types /hivehouse:cleanup after or during a run.
+description: Full owner cleanup of a hivehouse run: preview what the manifest recorded, remove it on the owner's word, and report free disk before and after. It clears disk only: stale notes and long handoffs are tidy's. Use when the owner types /hivehouse:cleanup after or during a run.
 argument-hint: [--disk]
 disable-model-invocation: true
 allowed-tools: Bash(hh-resolve *) Bash(hh-settings option *) Bash(hh-disk *) Bash(hh-manifest list) Bash(hh-manifest list *) Bash(hh-slot status) Read SendMessage
