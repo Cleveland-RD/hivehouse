@@ -26,12 +26,13 @@ run() { rm -f "$T_TMP/self.out" "$T_TMP/self.err"; bash "$T_TMP/cl/claude" "$1";
 said() { grep -E -o 'handoff: (STALE|unknown): .*' "$T_TMP/self.err" 2>/dev/null; }   # what self said of the handoff, on stderr like its other notes
 lacks() { case "$2" in *"$3"*) bad "$1: it holds [$3]" ;; *) ok "$1" ;; esac; }
 tr_of() { printf '%s\n' "$CLAUDE_CONFIG_DIR/projects/p/$1.jsonl"; }
-# entries as Claude Code writes them: who wrote a message is in origin.kind
-typed() { jq -nc --arg t "$1" --arg w "$2" '{type:"user", timestamp:$t, origin:{kind:"human"}, message:{role:"user", content:$w}}'; }
-peer() { jq -nc --arg t "$1" --arg w "$2" '{type:"user", isMeta:true, timestamp:$t, origin:{kind:"peer", from:"uds:/x.sock"}, message:{role:"user", content:$w}}'; }
-queued() { jq -nc --arg t "$1" --arg k "$2" --arg w "$3" '{type:"attachment", timestamp:$t, attachment:{type:"queued_command", origin:{kind:$k}, prompt:$w}}'; }
+# entries as Claude Code writes them: who wrote a message is in origin.kind, and the time has milliseconds
+ms() { case "$1" in *.*) printf '%s' "$1" ;; *) printf '%s.245Z' "${1%Z}" ;; esac; }
+typed() { jq -nc --arg t "$(ms "$1")" --arg w "$2" '{type:"user", timestamp:$t, origin:{kind:"human"}, message:{role:"user", content:$w}}'; }
+peer() { jq -nc --arg t "$(ms "$1")" --arg w "$2" '{type:"user", isMeta:true, timestamp:$t, origin:{kind:"peer", from:"uds:/x.sock"}, message:{role:"user", content:$w}}'; }
+queued() { jq -nc --arg t "$(ms "$1")" --arg k "$2" --arg w "$3" '{type:"attachment", timestamp:$t, attachment:{type:"queued_command", origin:{kind:$k}, prompt:$w}}'; }
 others() {  # what is nobody's message: a background task's note, a tool result, a command's caveat, the session's own words
-  jq -nc --arg t "$1" '{type:"user", timestamp:$t, origin:{kind:"task-notification"}, message:{content:"done"}},
+  jq -nc --arg t "$(ms "$1")" '{type:"user", timestamp:$t, origin:{kind:"task-notification"}, message:{content:"done"}},
     {type:"attachment", timestamp:$t, attachment:{type:"queued_command", origin:{kind:"task-notification"}, prompt:"done"}},
     {type:"user", timestamp:$t, message:{content:[{type:"tool_result", tool_use_id:"a", content:"ok"}]}},
     {type:"user", isMeta:true, timestamp:$t, message:{content:"<local-command-caveat>x</local-command-caveat>"}},
@@ -63,11 +64,12 @@ assert_contains "...with the message's time" "$out" "$TEN"
 assert_contains "...and the handoff's" "$out" "$NINE"
 assert_contains "...and where those messages are" "$out" "$(tr_of s1)"
 for w in "tell the owner" "read that session's last messages" "act on nothing old"; do assert_contains "...and what to do: $w" "$out" "$w"; done
+assert_contains "...naming the command that reads them" "$out" "hh-hub heard"
 lacks "...never the words themselves" "$(cat "$T_TMP/self.err" "$T_TMP/self.out")" "owner words one"
 assert_eq "...one line" "$(said | grep -c .)" "1"
 case "$out" in *"act on nothing old") ok "...ending with what to do" ;; *) bad "...ending with what to do: [$out]" ;; esac
 assert_eq "...and stdout stays the name alone" "$(cat "$T_TMP/self.out")" "hub"
-written $AT10; after_clear
+typed 2026-12-01T10:00:00.900Z "owner words one" > "$(tr_of s1)"; written $AT10; after_clear
 assert_eq "a message in the same second as the handoff: not older, nothing said" "$(said)" ""
 written $AT9; after_clear
 run 'rec s2; me'
@@ -86,10 +88,16 @@ assert_contains "a newer message of another session counts" "$(said)" "$NOON"
 assert_contains "an owner message taken in mid-turn counts" "$(said)" "$NOON"
 { typed $TEN one; queued $NOON peer two; } > "$(tr_of s1)"; after_clear
 assert_contains "...and another session's" "$(said)" "$NOON"
-{ typed $TEN one; jq -nc --arg t $NOON '{type:"attachment", timestamp:$t, attachment:{type:"queued_command", prompt:"two"}}'; } > "$(tr_of s1)"; after_clear
+{ typed $TEN one; jq -nc --arg t "$(ms $NOON)" '{type:"attachment", timestamp:$t, attachment:{type:"queued_command", prompt:"two"}}'; } > "$(tr_of s1)"; after_clear
 assert_contains "a queued message with no origin is the owner's" "$(said)" "$NOON"
 { typed $TEN one; others $NOON; cmd $NOON clear "" | jq -c 'del(.origin)'; } > "$(tr_of s1)"; after_clear
 assert_eq "task notes, tool results, command notes and the session's own words are nobody's message" "$(said)" ""
+# a message with a picture is a list of blocks, not a string
+blocks='[{"type":"text","text":"see this"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}}]'
+{ typed $TEN one; typed $NOON x | jq -c --argjson b "$blocks" '.message.content = $b'; } > "$(tr_of s1)"; after_clear
+assert_contains "an owner message of text and a picture counts" "$(said)" "$NOON"
+{ typed $TEN one; queued $NOON human x | jq -c --argjson b "$blocks" '.attachment.prompt = $b'; } > "$(tr_of s1)"; after_clear
+assert_contains "...and one taken in mid-turn" "$(said)" "$NOON"
 
 # the case the check is for: the handoff is saved, then a lead writes, then the /clear
 typed $TEN one > "$(tr_of s1)"; written $AT11; peer $NOON "after the save" >> "$(tr_of s1)"; after_clear
@@ -97,6 +105,7 @@ assert_contains "saved, then another session's message, then the clear: stale" "
 
 # ---- the hub's own start is nobody's message ----
 PICK=$(HH_PROJECT="$H" hub_pickup_line "$H" hub)
+case "$PICK" in "/$T_PLUGIN:hub "?*) ok "the pickup line these cases use is the hub's command with words" ;; *) bad "no pickup line: [$PICK]" ;; esac
 own() { { typed $TEN one; "$@"; } > "$(tr_of s1)"; after_clear; }
 own cmd $NOON "$T_PLUGIN:hub" "${PICK#* }"; assert_eq "the pickup line typed after a rotation does not count" "$(said)" ""
 own cmd $NOON "$T_PLUGIN:hub" ""; assert_eq "...nor the bare command hh-hub start launches with" "$(said)" ""
@@ -128,25 +137,53 @@ assert_contains "...and the next self says it again: the unfilled template is no
 start; run 'rec s2; me'
 assert_eq "the unfilled template and no conversation before: nothing to say" "$(said)" ""
 
+# the very first conversation knows there was none before it: its own handoff is no cause for a warning
+typed $NOON one > "$(tr_of s1)"; start; rm -f "$HF"; run 'rec s1; me'; written $AT9; run 'rec s1; me'
+assert_eq "the first conversation writes its handoff and runs self again: nothing said" "$(said)" ""
+jq 'del(.prior_session_id)' "$HJ" > "$HJ.n" && mv "$HJ.n" "$HJ"; run 'rec s1; me'
+assert_contains "a record from before the field: unknown" "$(said)" "handoff: unknown: "
+CU="$H/$T_STATE/$T_CUSTOM/rules"; mkdir -p "$CU"; chmod 755 "$H/$T_STATE" "$H/$T_STATE/$T_CUSTOM" "$CU"
+printf '# my hub handoff\n\n## START HERE\nto fill\n' > "$CU/hub-handoff.md"; chmod 644 "$CU/hub-handoff.md"
+rm -f "$HF"; after_clear
+assert_contains "an unfilled custom template is no handoff either" "$(said)" "handoff: unknown: no handoff was written"
+rm -f "$CU/hub-handoff.md"
+
 # ---- a restart with a new conversation: self records the one before ----
 typed $NOON one > "$(tr_of s1)"; written $AT11; start; run 'rec s1; me'
 run 'rec s3; me'
 assert_eq "a new conversation without the hook: the recorded one is the one before" "$(jq -r '.prior_session_id // empty' "$HJ")" "s1"
 assert_contains "...and it is compared" "$(said)" "$NOON"
 
-# ---- the skill's command for reading that conversation's last messages ----
+# ---- hh-hub heard: the last messages of the conversation before ----
 skill=$(cat "$HH_REPO_ROOT/skills/hub/SKILL.md")
-read_cmd=$(printf '%s\n' "$skill" | grep -E "^ *jq -r .*<transcript>" | head -1 | sed 's/^ *//')
-[ -n "$read_cmd" ] && ok "the skill gives one command for it" || bad "no jq command with <transcript> in the skill"
-{ typed $TEN "owner words one"; others $TEN; peer $NOON "a lead's report"; queued $NOON human "$(printf 'two\nlines')"; } > "$(tr_of s1)"
-got=$(eval "${read_cmd//<transcript>/$(tr_of s1)}" 2>&1)
-assert_contains "...it prints the owner's words" "$got" "owner words one"
-assert_contains "...another session's" "$got" "a lead's report"
+heard() { (cd "$H" && hh-hub heard 2>&1); }
+blocks='[{"type":"text","text":"see this"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}}]'
+{ typed $TEN "owner words one"; others $TEN; peer $NOON "a lead's report"; queued $NOON human "$(printf 'two\nlines')"
+  typed $NOON x | jq -c --argjson b "$blocks" '.message.content = $b'
+  peer $NOON "Another session sent a message: <wrapper> in /x/y" | jq -c '.origin.body = "the sender own words"'
+  cmd $NOON "$T_PLUGIN:hub" "${PICK#* }"; } > "$(tr_of s1)"
+after_clear; got=$(heard); assert_status "heard" $? 0
+assert_contains "...it prints the owner's words" "$got" "owner: owner words one"
+assert_contains "...another session's" "$got" "session: a lead's report"
 assert_contains "...a queued message on one line" "$got" "two lines"
-lacks "...and no task note" "$got" "done"
-hook_in=$(jq -nc --arg c "${read_cmd//<transcript>/$(tr_of s1)}" --arg d "$H" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')
-printf '%s' "$hook_in" | HH_AWAY_BYPASS=1 HH_PROJECT="$H" HH_AWAY_HUB="$H" HH_AWAY_MCP_ALLOW= "$HH_REPO_ROOT/bin/hh-away-hook" >/dev/null 2>&1
-assert_status "...and the away hook lets the hub run it" $? 0
+assert_contains "...the words of a message with a picture" "$got" "see this"
+assert_contains "...a sender's own words where the entry has them" "$got" "the sender own words"
+lacks "...not the wrapper around them" "$got" "wrapper"
+lacks "...no task note" "$got" "done"
+lacks "...not the pickup line" "$got" "START HERE"
+assert_contains "...each with its time" "$got" "$TEN"
+for i in $(seq -w 1 30); do typed "2026-12-01T10:00:${i}Z" "msg-$i"; done > "$(tr_of s1)"
+got=$(heard)
+assert_contains "...the newest is there" "$got" "msg-30"
+lacks "...the oldest is not" "$got" "msg-01"
+assert_eq "...8 lines" "$(printf '%s\n' "$got" | grep -c '')" "8"
+rm -f "$(tr_of s1)"; heard >/dev/null; assert_status "no transcript of the session before is said" $? 2
+start; run 'rec s2; me'; heard >/dev/null; assert_status "no session before is said" $? 2
+heard_hook=$(jq -nc --arg d "$H" '{tool_name:"Bash",cwd:$d,tool_input:{command:"hh-hub heard"}}')
+printf '%s' "$heard_hook" | HH_AWAY_BYPASS=1 HH_PROJECT="$H" HH_AWAY_HUB="$H" HH_AWAY_MCP_ALLOW= "$HH_REPO_ROOT/bin/hh-away-hook" >/dev/null 2>&1
+assert_status "the away hook lets the hub run it" $? 0
+assert_contains "the skill names the command" "$skill" "hh-hub heard"
+assert_contains "...and how many it prints" "$skill" "last 8"
 
 # ---- the words: the template, the skill, the pickup line, the docs ----
 tpl=$(cat "$HH_REPO_ROOT/rules/hub-handoff.md")
