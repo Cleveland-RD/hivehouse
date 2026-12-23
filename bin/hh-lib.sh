@@ -385,7 +385,7 @@ hh_lock_release() {  # hh_lock_release <lock> <pid>: removes the lock only when 
   local hp hl hc
   hp=$(hh_json_get "$1/holder.json" .pid); hl=$(hh_json_get "$1/holder.json" .lstart); hc=$(hh_json_get "$1/holder.json" .lstart_c)
   [ -n "$hp" ] && [ "$hp" = "$2" ] && { hh_lstart_is "$2" "$hc" || hh_lstart_is "$2" "$hl"; } || return 1
-  rm -rf "${1:?}"
+  local lk="${1:?}"; rm -rf "${lk:?}"
 }
 # The one writer of a project's team.json (hh-spawn registers and closes agents, hh-hub window sets a window): under the file's own lock,
 # read it (an empty team when there is none), run the jq filter over it with the given jq arguments, write a temporary file, mv it in.
