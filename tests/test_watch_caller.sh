@@ -26,6 +26,7 @@ for c in "hh-watch --once" "hh-watch --loop" "cd $H && hh-watch --loop" "HH_HUB=
   hook "$r" "$c"; assert_status "another session is refused: ${c//$T_TMP/.}" "$RC" 2
 done
 for c in "hh-watch --list" "hh-watch --list --json" "hh-watch --line"; do hook "$r" "$c"; assert_status "...but may read: $c" "$RC" 0; done
+hook "$r" "hh-watch --list --once"; assert_status "...and a pass hidden behind --list is refused" "$RC" 2
 for c in "hh-watch --once" "hh-watch --loop"; do hook "$H" "$c"; assert_status "the hub's own session may: $c" "$RC" 0; done
 
 echo "-- the script, asked by a Claude"
@@ -58,6 +59,12 @@ printf '#!/usr/bin/env bash\nsleep 30\n' > "$T_TMP/bcl/p/claude"
 if [ "$erc" -eq 2 ] && [ -n "${DB:-}" ]; then
   /bin/bash "$T_TMP/bcl/claude" env HH_HUB="$H" "$DB/hh-watch" --once >"$T_TMP/out" 2>&1; RC=$?
   refused "a Claude whose launch environment cannot be read is refused while the owner is away"
+  # a project no hub lists: there is no hub to judge the marker against, so the unreadable environment alone refuses
+  lone=$(t_repo lone/proj); lone=$(cd "$lone" && pwd -P); mkdir -p "$lone/$T_STATE"
+  /bin/bash "$T_TMP/bcl/claude" env -u HH_HUB bash -c 'cd "$1" && "$2/hh-watch" --once' _ "$lone" "$DB" >"$T_TMP/out" 2>&1; RC=$?
+  refused "...also in a project that no hub is above"
+  assert_contains "...saying why" "$(cat "$T_TMP/out")" "cannot be read"
+  [ ! -e "$lone/$T_STATE/watch.json" ] && ok "...and that project got no list" || bad "a pass wrote in the project with no hub"
 else echo "  SKIP this machine shows a bash stand-in's environment: the unreadable-environment case"; fi
 
 echo "-- with no Claude above"
