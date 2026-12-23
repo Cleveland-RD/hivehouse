@@ -70,7 +70,7 @@ One Claude session in the owner's work folder, the folder above every project, i
   under `custom/` overrides them (see [Customise](customise.md)). The template is copied once, when the hub has no
   handoff: an existing handoff file is not rewritten by an update. At each start `hh-hub self` says when the handoff is
   older than the last message of the owner or of another session in the conversation before, or that it cannot tell
-  (two `/clear`s with nothing said between read as that), and `hh-hub heard` prints that conversation's last 4 messages of the owner (answers to the hub's own questions included; cut at 4000 characters) and last 8 of other sessions (at 1000), each cut one marked; a `custom/` pickup line or an older handoff keeps its own words. A hub started outside tmux cannot rotate. One
+  (the first start after an update from a version that did not record that conversation says once that the handoff was not checked; two `/clear`s with nothing said between read as that), and `hh-hub heard` prints that conversation's last 4 messages of the owner (answers to the hub's own questions included; cut at 4000 characters) and last 8 of other sessions (at 1000), each cut one marked; a `custom/` pickup line or an older handoff keeps its own words. A hub started outside tmux cannot rotate. One
   rotation is pending at a time: a second `hh-hub rotate` exits 4 and says so. The record follows the hub through its own
   `/clear` and through `claude --resume` in the same pane: the session hook rewrites it only when the recorded Claude is
   gone and the resumed one has the recorded session, tmux server, pane and pane process, runs inside that pane with no

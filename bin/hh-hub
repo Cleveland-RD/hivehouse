@@ -589,7 +589,7 @@ handoff_unfilled() {
 handoff_freshness() {
   local root="$1" prior="$2" h="$1/$HH_HUB_DIR/memory/hub-handoff.md" t="" facts heard at pick
   local todo="tell the owner, read that session's last messages (hh-hub heard), act on nothing old"
-  [ "$prior" != none ] || return 0
+  [ "$prior" != none ] && [ "$prior" != older ] || return 0
   if [ -z "$prior" ]; then
     handoff_unfilled "$root" || echo "$HH_PREFIX: handoff: unknown: no session before this one is recorded, so $h may be old: $todo" >&2
     return 0
@@ -686,11 +686,17 @@ self)
   fi
   # the window the hub was told it has (the hub skill passes the orchestrator window option); registering again keeps it
   [ -n "$win" ] || win=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .window)
-  # the conversation before this one, for the handoff's freshness: a new session id moves it on; "none" is a hub that knows there was none
+  # the conversation before this one, for the handoff's freshness: a new session id moves it on; "none" is a hub with none to compare,
+  # "older" one whose record an older version wrote without the field (said once, then silent until a new session id)
+  note_old=""
   sid=$(hh_session_record "$pid" .sessionId)
   old=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .session_id); prior=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .prior_session_id)
   if [ -n "$old" ] && [ -n "$sid" ] && [ "$old" != "$sid" ]; then prior=$old
-  elif [ ! -e "$root/$HH_HUB_DIR/hub.json" ] && [ ! -e "$root/$HH_HUB_DIR/memory/hub-handoff.md" ]; then prior=none; fi
+  elif [ -e "$root/$HH_HUB_DIR/hub.json" ]; then [ -n "$prior" ] || { prior=older; note_old=1; }
+  elif [ ! -e "$root/$HH_HUB_DIR/memory/hub-handoff.md" ]; then prior=none; fi
+  # a handoff and no record at all: told as unknown below, and recorded as none so that this record is not later taken for an older one
+  check=$prior
+  [ -n "$prior" ] || prior=none
   jq -nc --arg n "$name" --arg p "$pid" --arg s "$(hh_lstart "$pid")" --arg sid "$sid" --arg pr "$prior" --arg at "$(hh_now)" \
     --arg ts "$psock" --arg tp "$ppane" --arg tpp "$ppid" --arg tps "$pstarted" --arg w "$win" --arg hm "${HOME:-}" \
     '{name:$n, claude_pid:$p, claude_started:$s, at:$at} + (if $hm != "" then {home:$hm} else {} end) + (if $sid != "" then {session_id:$sid} else {} end) + (if $pr != "" then {prior_session_id:$pr} else {} end) + (if $w != "" then {window:($w | tonumber)} else {} end)
@@ -705,7 +711,8 @@ self)
       || echo "$HH_PREFIX: could not write $hfile from the template" >&2
   fi
   seal_hub "$root"
-  handoff_freshness "$root" "$prior" "$name"
+  [ -z "$note_old" ] || echo "$HH_PREFIX: handoff: not checked this once: hub.json was written by an older version of hivehouse, which did not record the conversation before this one; the check works from the next /clear or restart" >&2
+  handoff_freshness "$root" "$check" "$name"
   echo "$name" ;;
 
 rotate)
@@ -776,7 +783,7 @@ heard)
   root=$(hub_root) || exit $?
   only_the_marked_hub "$root" heard
   prior=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .prior_session_id)
-  [ -n "$prior" ] && [ "$prior" != none ] || hh_die 2 "no session before this one is recorded"
+  [ -n "$prior" ] && [ "$prior" != none ] && [ "$prior" != older ] || hh_die 2 "no session before this one is recorded"
   t=$(hh_session_transcript "$prior") || hh_die 2 "there is no transcript of the session before"
   pick=$(HH_PROJECT="$root" hub_pickup_line "$root" "$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .name)" 2>/dev/null)
   facts=$(hh_transcript_facts "$t" "" "" "[]" "$pick" "/$PLUGIN:hub") && [ "$(printf '%s' "$facts" | jq -r .unreadable)" = false ] || hh_die 2 "$t cannot be read"
