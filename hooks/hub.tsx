@@ -604,14 +604,16 @@ export const register: Register = (on, options) => {
     const awaySince = v.away?.since ?? v.lastAway?.since ?? ''
     const seen = (await read($, seenAway)) ?? ''
     const showDecided = Boolean(v.away) || (Boolean(v.lastAway) && awaySince !== seen)
-    const leftAt = showDecided ? Date.parse(awaySince) : NaN
-    // an ended away that decided nothing still has its counts to be marked seen
-    const doneUnseen = !v.away && !Number.isNaN(leftAt) && v.tasks.some(t => t.state === 'done' && Date.parse(t.updated) >= leftAt)
     const decided = (v.tasks ?? [])
       .flatMap(t => (t.decisions ?? []).map(d => ({ id: t.id, ...d })))
       .filter(d => !awaySince || d.at >= awaySince)
       .sort((a, b) => (a.at < b.at ? 1 : -1))
       .slice(0, 8)
+    const leftSince = showDecided ? Date.parse(awaySince) : NaN
+    // an ended away that decided nothing still has its counts to be marked seen
+    const doneUnseen = !v.away && !Number.isNaN(leftSince) && v.tasks.some(t => t.state === 'done' && Date.parse(t.updated) >= leftSince)
+    // the counts start where the owner left only while there is a way back: they are away, or a Seen button is drawn
+    const leftAt = v.away || decided.length > 0 || doneUnseen ? leftSince : NaN
 
     const row = (label: string, ...lines: JSX.Element[]) => (
       <Box flexDirection="row" paddingLeft={1}>
