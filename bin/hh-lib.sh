@@ -429,7 +429,7 @@ hh_queue_live() {  # hh_queue_live <queue dir>: the live tickets, oldest first; 
 # ---- idle detection ------------------------------------------------------------------------------------------------
 # TIED TO THE CLAUDE CODE TERMINAL UI (checked against 2.1.x). When a release changes how the prompt box is drawn or how a
 # dialog is drawn or worded, update hh_pane_dialog_up and HH_DIALOG_FOOTER. The prompt box is a rule, "❯", a no-break space
-# and a dim placeholder (the placeholder comes back after C-u and /clear), a rule, and status rows. A pane is idle when it is
+# and a placeholder (dim; it comes back after C-u and /clear), a rule, and status rows. A pane is idle when it is
 # still, its last lines show an empty prompt, and no dialog is up (hh_pane_dialog_up, the one check).
 # Claude Code's working line, above the prompt box while it works: a spinner glyph, a verb and an ellipsis, then the elapsed time
 # and a detail in parentheses: "✳ Effecting… (3s · thinking)", "✽ Processing… (5m 29s · ↓ 7.2k tokens)" (hours as "1h 2m 3s",
@@ -438,8 +438,48 @@ hh_queue_live() {  # hh_queue_live <queue dir>: the live tickets, oldest first; 
 # right-aligned notices seen in real captures); any other line there makes the screen unknown. Read by hh_pane_working_seconds.
 HH_WORKING_RE='^(✳|✶|✻|✽|✢|·|\*) [A-Za-z-]+(…|\.\.\.) \(([0-9]+h )?([0-9]+m )?[0-9]+s( ·[^)]*)?\)[[:space:]]*$'
 HH_WORKING_TRAILER_RE='^[[:space:]]*(⎿[[:space:]]+Tip: .*|Cursor disconnected|tmux focus-events off .*)$'
-hh_pane_clean() {  # a pane captured with -e on stdin: drop dim runs (the placeholder), other escapes, and no-break spaces
-  perl -pe 's/\e\[(?:[01];)?2m.*?(?:\e\[(?:0|22)?m|$)//g; s/\e\[[0-9;?]*[A-Za-z]//g; s/\xc2\xa0/ /g'
+# The row of the prompt box's input line among a screen's lines (no escape codes, decoded), else -1: the row under the second-to-last
+# rule, at column 0 with the prompt mark and no option digit, so a dialog's own two rules are not taken for the box.
+HH_BOX_PERL='use utf8; sub box_row { my @r = grep { $_[$_] =~ /^\s*─{4,}/ } 0 .. $#_; return @r >= 2 && ($_[$r[-2] + 1] // "") =~ /^(?:│ ?)?[>❯](?!\s*\d\.)/ ? $r[-2] + 1 : -1 }
+'
+# Claude Code draws a placeholder dim, and with some themes (dark-ansi) its secondary text too: a dialog's footer and option digits,
+# the elapsed time, its prompt mark while it works. So dim is dropped only from the box's input line down (the placeholder, the status
+# rows), rule rows kept. A dim mark goes too when nothing else drawn is left on its row: a session at work, not an empty prompt.
+# A light theme colours the placeholder instead, so such a prompt reads as not idle.
+HH_CLEAN_PERL='use strict; use warnings; use utf8;
+my ($dim, @lines, @plain) = (0);
+while (defined(my $l = <STDIN>)) {
+  $l =~ s/\xc2\xa0/ /g;
+  my @parts;   # [text, drawn dim]; tmux writes only changes of style, so the state is carried from line to line
+  for my $t (split /(\e\[[0-9;?]*[A-Za-z])/, $l) {
+    if ($t !~ /^\e/) { push @parts, [$t, $dim] if length $t; next }
+    next unless $t =~ /^\e\[([0-9;]*)m$/;
+    my @p = split /;/, $1, -1; @p = (0) unless @p;
+    while (@p) {
+      my $c = shift(@p) || 0;
+      if ($c == 38 || $c == 48 || $c == 58) { my $k = shift(@p) || 0; splice @p, 0, $k == 5 ? 1 : $k == 2 ? 3 : 0 }   # a colour
+      elsif ($c == 2) { $dim = 1 } elsif ($c == 0 || $c == 22) { $dim = 0 }
+    }
+  }
+  push @lines, \@parts;
+  my $s = join "", map { $_->[0] } @parts; utf8::decode($s); chomp $s; push @plain, $s;
+}
+my $box = box_row(@plain);
+for my $i (0 .. $#lines) {
+  my @parts = @{ $lines[$i] };
+  if ($box < 0 || $i < $box || $plain[$i] =~ /^\s*─{4,}/) { print map { $_->[0] } @parts; next }
+  my $rest = join "", map { $_->[0] } grep { !$_->[1] } @parts; utf8::decode($rest);
+  my $keep = $i == $box && $rest =~ /[^\s│]/;   # something is drawn on the input line, so its mark stays
+  for my $p (@parts) {
+    my ($t, $d) = @$p;
+    if (!$d) { print $t; $keep = 0 if $t =~ /[^ \t\r\n]/ && $t ne "\xe2\x94\x82" }
+    elsif ($keep && $t =~ /^((?:[ \t]|\xe2\x94\x82)*(?:>|\xe2\x9d\xaf))/) { print $1; $keep = 0 }
+    elsif ($t =~ /\n$/) { print "\n" }
+  }
+}
+'
+hh_pane_clean() {  # a pane captured with -e on stdin: drop the placeholder and what else is dim from the input line down (HH_CLEAN_PERL), escapes, no-break spaces
+  perl -e "$HH_BOX_PERL$HH_CLEAN_PERL"
 }
 hh_pane_text() { hh_tmux_on "${2:-}" capture-pane -p -e -J -t "$1" 2>/dev/null | hh_pane_clean; }   # hh_pane_text <pane> [socket]
 hh_pane_box() {  # a cleaned pane on stdin: the prompt box and what is below it (from the second-to-last rule), else all of it
@@ -481,7 +521,7 @@ binmode(STDIN, '\'':utf8'\''); binmode(STDOUT, '\'':utf8'\'');
 my ($footer) = @ARGV; utf8::decode($footer);
 my @l = map { my $s = $_; $s =~ s/\s+$//; $s } <STDIN>;
 my @rules = grep { $l[$_] =~ /^\s*─{4,}/ } 0 .. $#l;
-my $box = @rules >= 2 && ($l[$rules[-2] + 1] // "") =~ /^(?:│ ?)?[>❯](?!\s*\d\.)/;
+my $box = box_row(@l) >= 0;
 my $end = $box ? $rules[-2] - 1 : $#l;
 my $blank = sub { $_[0] eq "" || $_[0] =~ /^\s*[─▔]{4,}/ };
 $end-- while $end >= 0 && $blank->($l[$end]);
@@ -533,7 +573,7 @@ for (my $i = $end; $i >= 0; $i--) {
 exit 3;
 '
 hh_pane_dialog_up() {  # a cleaned pane on stdin: see HH_DIALOG_UP_PERL
-  perl -e "$HH_DIALOG_UP_PERL" -- "$HH_DIALOG_FOOTER"
+  perl -e "$HH_BOX_PERL$HH_DIALOG_UP_PERL" -- "$HH_DIALOG_FOOTER"
 }
 hh_pane_idle_text() {  # a cleaned pane on stdin: 0 an empty prompt and no dialog, 1 no empty prompt, 3 a dialog is up
   local text

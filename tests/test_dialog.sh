@@ -424,6 +424,7 @@ case "$q" in 1|3) ok "one dim run with an unknown footer above an empty box: nev
 q=$(printf '%s\n' '⏺ done' "$rule" ' Pick one' "$rule" $'\xe2\x9d\xaf \e[2m1. Yes' $'  2. No\e[0m' $'\e[2menter to select · esc to cancel\e[0m' "$rule" | hh_pane_clean | hh_pane_idle_text; echo $?)
 assert_eq "a cursor row at column 0 with a dim digit, between two rules: a dialog, not a prompt" "$q" "3"
 
+assert_eq "a dim completion that begins with the mark is not typed text either" "$(ph $'\xe2\x9d\xaf\xc2\xa0cat x \e[2m> y\e[0m' | hh_pane_prompt_text)" "catx"
 assert_eq "a true-colour code holds no dim" "$(printf '\e[38;2;1;2;3mkept\e[0m\n' | hh_pane_clean)" "kept"
 
 t_done

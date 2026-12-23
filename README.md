@@ -51,7 +51,9 @@ Then everything else it does outside its own files:
 
 The idle check reads the Claude Code terminal UI (the prompt box and the dialog wording), checked against 2.1.x. What it
 looks for is in one place, `hh_pane_dialog_up`, `HH_DIALOG_FOOTER` and `hh_pane_idle_text` in `bin/hh-lib.sh`; update it there when a release
-changes the screen.
+changes the screen. In a light theme the hint in a prompt nobody has typed into yet is coloured, not dim, so hivehouse
+reads that prompt as not idle, and a refresh or a close gives up without typing anything; with a dark theme (`dark`,
+`dark-ansi`) it is read as empty.
 
 `hh-*` executables are on the PATH only inside Claude sessions where the plugin is enabled. To run one by hand, call it
 by its install path (`claude plugin list --json` shows it), for example `<installPath>/bin/hh-slot status`.
