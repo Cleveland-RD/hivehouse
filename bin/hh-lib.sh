@@ -1037,7 +1037,7 @@ hh_session_state() {  # hh_session_state <pid>: "<session id><US><status><US><ki
 # "name [ref]", succeeded per toolUseResult.success. Entries of its own work are user, assistant and queued messages; the rest is
 # bookkeeping. Prints one JSON object of facts, times as epoch seconds; fails when the file cannot be read.
 # .heard is the last message of the person at the pane or of another session (origin human or peer, queued ones too; a queued one with no
-# origin is the person's). The hub's own start is nobody's: <pickup line> whole, the bare <command>, or <command> with that line's words
+# origin is the person's), the person's answers to the session's own pickers included (question and answer together). The hub's own start is nobody's: <pickup line> whole, the bare <command>, or <command> with that line's words
 # up to its first ": " where that part names the handoff (an older wording of the plugin's line still counts as it). .said, in time order, is
 # the last 4 of the person's messages and the last 8 of other sessions', kept apart so that a busy team cannot push the person's out:
 # {t, who, text}, on one line, at most 4000 characters of the person's and 1000 of a session's, a cut one saying so with its whole length;
@@ -1074,6 +1074,15 @@ hh_transcript_facts() {
                 | (($o.body? // $m) | gsub("\\s+"; " ")) as $text
                 | if $who == "human" then .mine = ((.mine + [{t: $t, who: $who, text: ($text | cut(4000))}]) | .[-4:])
                   else .theirs = ((.theirs + [{t: $t, who: $who, text: ($text | cut(1000))}]) | .[-8:]) end end
+          else . end
+        # an answer to a picker was also given by the person: a tool result with no origin, the questions and answers beside it. Most other
+        # tool results are a string or a list, so each type is asked first; a multi-select answer is a list.
+        | if $e.type == "user" and $e.isSidechain != true and $t != null and ($e.toolUseResult | type) == "object"
+              and ($e.toolUseResult.questions | type) == "array" and ($e.toolUseResult.answers | type) == "object" and $e.toolUseResult.answers != {} then
+            ($e.toolUseResult.answers | to_entries
+              | map("asked \"\(.key)\", answered: \(.value | if type == "array" then map(tostring) | join(", ") else tostring end)")
+              | join("; ") | gsub("\\s+"; " ")) as $text
+            | .heard = ([.heard, $t] | max) | .mine = ((.mine + [{t: $t, who: "human", text: ($text | cut(4000))}]) | .[-4:])
           else . end
         | if ($o.kind? == "peer") and ($e.type == "user" or $queued) then
             (if ($o.body | verdict) then .verdict = true else . end)
