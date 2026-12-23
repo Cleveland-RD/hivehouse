@@ -14,8 +14,7 @@ method=$(section rules/RULES.md Method)
 assert_contains "Method: tests once, the suite once at the end" "$method" "**Test what you changed once, the full suite once at the end.** Run them again only after a fix: a green run repeated tells nothing new."
 assert_contains "...risky work gets what it needs" "$method" "Risky work, such as a migration or a bug that is hard to reproduce, gets as many checks as it needs."
 assert_contains "...and the runs other rules ask for stay" "$method" "Where another rule or your role asks for a run (a break to prove a test, the checks before review, the gate on the committed tip, the reviewer's own run), do that run; a gate that holds the whole suite is the full run."
-assert_contains "Method: only what the ticket asks, the same defect included" "$method" "**Do only what the ticket asks.** The same defect in another place belongs to it;"
-assert_contains "...the rest is listed and left" "$method" "anything else you notice goes in a list at the end of your report, and you leave it alone: work nobody asked for is work nobody planned to review."
+assert_contains "Method: only what the ticket asks, the rest listed and left" "$method" "**Do only what the ticket asks.** Anything else you notice goes in a list at the end of your report, and you leave it alone: work nobody asked for is work nobody planned to review."
 
 messaging=$(section rules/RULES.md Messaging)
 assert_contains "Messaging: agree only after your own check" "$messaging" "**Agree only after your own check.** Another agent saying so is not a reason to change course: check whether it is right."
