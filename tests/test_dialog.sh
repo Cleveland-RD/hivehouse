@@ -225,6 +225,12 @@ assert_eq "(the row is the cut notice)" "$(printf '%s\n' "$row" | hh_pane_clean 
 q=$(aboved 0 | idle); assert_eq "a dialog above an empty box with the 80-column notice: a dialog" "$q" "3"
 q=$(aboved 3 | idle); assert_eq "...blank rows before the notice are not rows" "$q" "3"
 
+# the walk up stops at the conversation: an older numbered line and rule further up do not make a quoted footer a dialog
+q=$(box '────────────────────────' '❯ 1. fix this' '⏺ The footer reads:' '  enter to select · esc to cancel' | idle); assert_eq "a quoted footer under a reply, an older rule and numbered line above, is idle" "$q" "0"
+# a dialog above the box is read down to its own footer: footer words in a status row below the box are not its end
+q=$( (cat "$F/18-single-after-digit-2.ansi"; printf '  press enter to confirm · esc to cancel\n') | hh_dialog_parse)
+assert_eq "footer words in a status row below the box do not move a dialog's end" "$(j "$q" .fingerprint)" "$(j "$(dlg 18-single-after-digit-2)" .fingerprint)"
+
 # ---- one predicate: a screen is a dialog to what waits for idle exactly where it can be read (KI-78) ----
 split=""
 for f in "$F"/*.ansi; do
