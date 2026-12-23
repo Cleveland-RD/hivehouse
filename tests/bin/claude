@@ -53,8 +53,10 @@ case "${HH_FAKE_CLAUDE:-idle}" in
       gone=1; printf '\033[2J\033[HKEY: %s\n' "$name"; box
     done ;;
   dialogpages)   # a picker with two pages: the first key draws the next one (HH_FAKE_DIALOG.next), further keys are only noted
-    cat "$HH_FAKE_DIALOG"; IFS= read -rsn1 k; printf '\033[2J\033[HKEY: %s\n' "$k"; cat "$HH_FAKE_DIALOG.next"
-    while IFS= read -rsn1 k; do printf '\nKEY: %s\n' "$k"; done ;;
+    cat "$HH_FAKE_DIALOG"; keys=""
+    while IFS= read -rsn1 k; do   # the keys so far stand above the page, which stays the last thing on the screen
+      keys="${keys}KEY: $k"$'\n'; printf '\033[2J\033[H%s' "$keys"; cat "$HH_FAKE_DIALOG.next"
+    done ;;
   dialoganswer) dialog; IFS= read -r _; printf '\033[2J\033[H'; box; while IFS= read -r line; do printf 'GOT: %s\n' "$line"; box; done ;;  # answered once, then idle
   dialogprompt) printf '\n%s\n Do you want to proceed?\n 1. Yes   2. No   Esc to cancel\n❯\xc2\xa0\n%s\n  footer line\n' "$RULE" "$RULE"; cat ;;
   quotesdialog) printf 'earlier the agent was told: Do you want to proceed? Esc to cancel\n'; box; cat ;;

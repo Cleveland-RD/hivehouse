@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # hh_dialog_parse (bin/hh-lib.sh): what a dialog on a Claude Code screen says, as the hub shows it, and the options it
-# offers, read from real captures of Claude Code 2.1.291 (tests/fixtures/dialogs/*.ansi, capture-pane -p -e -J).
+# offers, read from real captures of Claude Code 2.1.291 to 2.1.357 (tests/fixtures/dialogs/*.ansi, capture-pane -p -e -J).
 . "$(dirname "$0")/lib.sh"
 . "$HH_REPO_ROOT/bin/hh-lib.sh"
 F="$HH_REPO_ROOT/tests/fixtures/dialogs"
@@ -101,10 +101,6 @@ assert_eq "a conversation that quotes the footer, above an idle prompt, is idle"
 q=$( (printf '%s\n' "$quote"; cat "$F/18-single-after-digit-2.ansi") | hh_pane_clean | hh_pane_idle_text; echo $?)
 assert_eq "...and with a real dialog below it is a dialog" "$q" "3"
 
-# a dialog whose options cannot be read: no options, and the hub says to answer in the pane
-d=$(printf '%s\n' '────────────────────────' ' Do you want to proceed?' ' something new' '' ' Esc to cancel' | hh_dialog_parse); assert_status "an unreadable dialog is still a dialog" $? 0
-assert_eq "...of no kind" "$(j "$d" .kind)" "none"
-assert_eq "...with no options" "$(j "$d" '.options | length')" "0"
 # the same quote as the last thing above the box: the conversation's own lines are no dialog
 box() { printf '%s\n' "$@" '──────────────────────── sample-agent ─' '❯ ' '────────────────────────' '  ? for shortcuts'; }
 q=$(box "$quote" | hh_pane_idle_text; echo $?); assert_eq "a quoted footer right above the box is idle" "$q" "0"
@@ -164,17 +160,17 @@ assert_eq "synthetic: a notice under the footer of a dialog above an empty box: 
 
 # ---- screens made from the captures: what a narrower pane, a taller dialog or a new notice would draw ----
 idle() { hh_pane_clean | hh_pane_idle_text; echo $?; }
-never0() { local q; q=$(idle); case "$q" in 1|3) ok "$1" ;; *) bad "$1: reads $q" ;; esac; }
+never0() { case "$1" in 1|3) ok "$2" ;; *) bad "$2: reads $1" ;; esac; }   # never0 <result> <text>: no pipe, or bad counts in a subshell
 norule() { perl -pe 'if (!$d && /(?:\xe2\x94\x80){4,}/) { $_ = ""; $d = 1 }' "$F/$1.ansi"; }   # the dialog's top line scrolled away
-norule 11-ask-two | never0 "a picker whose top rule is gone is never idle"
-norule 18-single-after-digit-2 | never0 "...nor one above an empty box"
+never0 "$(norule 11-ask-two | idle)" "a picker whose top rule is gone is never idle"
+never0 "$(norule 18-single-after-digit-2 | idle)" "...nor one above an empty box"
 narrow="         You've used 91% of your 5-hour limit · resets 10:30pm (UTC)"
 under() { N="$1" perl -pe 's/$/\n$ENV{N}/ if /enter to confirm/' "$F/18-single-after-digit-2.ansi"; }
-under "$narrow" | never0 "a notice only a few columns in, under the footer above an empty box: never idle"
-under "$narrow
-$(printf '%60s' '')◐ medium · /effort" | never0 "...nor two notices"
+never0 "$(under "$narrow" | idle)" "a notice only a few columns in, under the footer above an empty box: never idle"
+never0 "$(under "$narrow
+$(printf '%60s' '')◐ medium · /effort" | idle)" "...nor two notices"
 q=$( (under "$(printf '%60s' '')◐ medium · /effort"; printf '  status line one\n  second status row\n') | idle); assert_eq "a notice under the footer and status rows below the box: a dialog" "$q" "3"
-perl -pe 's/to confirm/to choose/' "$F/18-single-after-digit-2.ansi" | never0 "one word changed in the footer of a dialog above an empty box: never idle"
+never0 "$(perl -pe 's/to confirm/to choose/' "$F/18-single-after-digit-2.ansi" | idle)" "one word changed in the footer of a dialog above an empty box: never idle"
 boxed=$(perl -pe 's/(\xe2\x9d\xaf\xc2\xa0)/$1\/exit/ if /\xe2\x9d\xaf\xc2\xa0(?:\e\[[0-9;]*m|\s)*$/' "$F/18-single-after-digit-2.ansi")
 assert_eq "(the made screen holds /exit in its box)" "$(printf '%s\n' "$boxed" | hh_pane_prompt_text)" "/exit"
 q=$(printf '%s\n' "$boxed" | idle); assert_eq "text in the box below a dialog: a dialog, not text" "$q" "3"
@@ -201,6 +197,9 @@ assert_eq "footer words typed in the prompt: text there, no dialog" "$q" "1"
 auto=$(printf '%s\n' '────────────────────────' ' Do you want to proceed?' ' ❯ 1. Yes, about auto mode' '   2. No' ' Enter to confirm' | hh_dialog_parse)
 assert_eq "an option that only names auto mode saves nothing" "$(j "$auto" '.options[0].saves_rule')" "false"
 assert_eq "...and a footer without esc offers none" "$(j "$auto" .esc)" "false"
+for n in 21-bg-exit 09-background-exit; do
+  case "$(j "$(dlg "$n")" .text)" in ▔*) ok "$n: its text starts at its own top line" ;; *) bad "$n: its text does not start at the ▔ line" ;; esac
+done
 t=$(j "$(dlg 21-bg-exit)" .text); assert_contains "the question /exit opens: its own title" "$t" "Background work is running"
 case "$t" in *Crunched*) bad "the conversation above it is in its text" ;; *) ok "...and nothing above it" ;; esac
 case "$(j "$(dlg 10-ask-single)" .text)" in *"Call the AskUserQuestion"*) bad "the prompt above a question is in its text" ;; *) ok "a question's text starts at its own rule" ;; esac

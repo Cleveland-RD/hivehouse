@@ -137,6 +137,8 @@ wp=$(hub wake app --mode auto --still 2 --max-wait 15 2>"$T_TMP/wake.err"); asse
 screen=$(hh_tmux capture-pane -p -J -S - -t "$wp")
 assert_contains "...its own conversation" "$screen" "ARGV: --resume"
 assert_contains "...still with no question picker after a resume" "$screen" "ARGV: --disallowedTools"
+assert_contains "...the tool is named there too" "$screen" "ARGV: AskUserQuestion"
+assert_eq "...and it takes nothing after its value there" "$(printf '%s\n' "$screen" | grep -A1 '^ARGV: AskUserQuestion$' | sed -n '2{/^ARGV: [^-]/p;/^ARGV: -[^-]/p;}')" ""
 assert_contains "...that session" "$screen" "ARGV: sess-1"
 assert_contains "...under its name" "$screen" "ARGV: app-orchestrator"
 assert_contains "...with a permission mode" "$screen" "ARGV: --permission-mode"
@@ -393,6 +395,11 @@ hub answer ru --choice 4 --seen "$qfp" >/dev/null 2>&1; assert_status "...nor th
 assert_eq "...nothing was sent" "$(nkeys)" "0"
 hub answer ru --choice 2 --seen "$qfp" >/dev/null 2>&1; assert_status "an offered option" $? 0
 assert_eq "...its digit" "$(seq_of)" "KEY: 2 "
+# a picker as 2.1.356 draws it, in the pane and above an empty box: status says the session waits on the owner
+for n in 10-ask-single 18-single-after-digit-2; do
+  ru_pane dialogfile "$FX/$n.ansi"; sleep 1
+  assert_eq "status sees the question of $n" "$(hub status ru --json | jq -r '.projects[0].orchestrator.question')" "true"
+done
 # a multi-select: a digit only ticks a box and how it is submitted was never proven, so the hub presses none
 ru_pane dialogfile "$FX/13-ask-multi.ansi"; sleep 1
 mfp=$(jj "$(hub dialog ru)" .fingerprint)
