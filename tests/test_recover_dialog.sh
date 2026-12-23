@@ -5,8 +5,9 @@
 . "$HH_REPO_ROOT/bin/hh-lib.sh"
 t_setup
 SCREENS="$HH_REPO_ROOT/tests/fixtures/dialogs"
-H="$T_TMP/work"; mkdir -p "$H/eps"; H=$(cd "$H" && pwd -P)
+H="$T_TMP/work"; mkdir -p "$H"; H=$(cd "$H" && pwd -P); t_repo work/eps >/dev/null
 (cd "$H" && hh-hub init && hh-hub add eps --home eps && hh-hub task eps --text "New") >/dev/null
+assert_eq "(the hub lists the project)" "$(jq -r '[.projects[].name] | join(",")' "$H/$T_HUB/projects.json")" "eps"
 D="$T_TMP/dg/area"; F="$D/delegate"; mkdir -p "$D"; chmod 755 "$D" "$T_TMP/dg"
 printf "$T_DELEGATE_LINE1"'\nhub=%s\nuntil=%s\nmcp=\n' "$H" "$(($(date +%s) + 3600))" > "$F"; chmod 644 "$F"
 if ! hh_delegate_read "$F" "$(id -u)" "$(date +%s)" >/dev/null 2>&1; then echo "  SKIP the fixture folder is not eligible here: $HH_DELEGATE_WHY"; t_done; exit 0; fi
