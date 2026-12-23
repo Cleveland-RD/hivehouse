@@ -398,6 +398,19 @@ for n in 43-dim-working 44-dim-sleep-first; do
   assert_eq "$n: at work, its mark dim: not idle, nothing typed in it" "$(idle_of "$n") [$(hh_pane_prompt_text < "$F/$n.ansi")]" "1 []"
 done
 
+# ---- tmux writes a link as an escape code that is no style: its text, and the line break after it, stay ----
+lost=""
+for f in "$HH_REPO_ROOT"/tests/fixtures/dialogs/*.ansi "$HH_REPO_ROOT"/tests/fixtures/working/*.ansi; do
+  [ "$(hh_pane_clean < "$f" | wc -l)" -eq "$(wc -l < "$f")" ] || lost="$lost $(basename "$f")"
+done
+assert_eq "every stored screen keeps its number of lines" "$lost" ""
+link=$'\e[34m\e]8;;http://x.example\e\\docs\e[39m\e]8;;\e\\'
+rule='────────────────────────'; empty=$'\xe2\x9d\xaf\xc2\xa0'
+q=$(printf '%s\n' '⏺ done' "see $link" "$rule" ' Pick one' '  ❯ 1. Yes' '    2. No' '  enter to select · esc to cancel' "$rule" "$empty" "$rule" | hh_pane_clean | hh_pane_idle_text; echo $?)
+assert_eq "a row ending in a link above a dialog above an empty box: still a dialog" "$q" "3"
+q=$(printf '%s\n' '✳ Effecting… (6s · thinking)' "  ⎿  Tip: see $link" "$rule" "$empty" "$rule" | hh_pane_working_seconds)
+assert_eq "a Tip row ending in a link above the box: the working line is read" "$q" "6"
+
 # ---- the placeholder is still dropped, where it stands ----
 rule='────────────────────────'
 ph() { printf '%s\n' '⏺ done' "$rule" "$@" "$rule" '  ? for shortcuts'; }
