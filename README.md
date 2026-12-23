@@ -47,8 +47,8 @@ Then everything else it does outside its own files:
 - Claude Code ≥ 2.1.291 (the hub's screen is a function-hooks module, `hooks/hub.tsx`, named under `modules` in
   `hooks/hooks.json`; built and tested on 2.1.291)
 
-The idle check reads the Claude Code terminal UI (the prompt box and the dialog wording), checked against 2.1.x. The text it
-looks for is in one place, `HH_DIALOG_TEXT` and `hh_pane_idle_text` in `bin/hh-lib.sh`; update it there when a release
+The idle check reads the Claude Code terminal UI (the prompt box and the dialog wording), checked against 2.1.x. What it
+looks for is in one place, `hh_pane_dialog_up`, `HH_DIALOG_FOOTER` and `hh_pane_idle_text` in `bin/hh-lib.sh`; update it there when a release
 changes the screen.
 
 `hh-*` executables are on the PATH only inside Claude sessions where the plugin is enabled. To run one by hand, call it

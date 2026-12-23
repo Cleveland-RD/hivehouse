@@ -68,7 +68,7 @@ out=$(secs "$T_TMP/quoted.ansi"); [ $? -ne 0 ] && [ -z "$out" ] && ok "a quoted 
 out=$(secs "$T_TMP/footer.ansi"); [ $? -ne 0 ] && [ -z "$out" ] && ok "a working line below the box is unknown" || bad "footer line read as working: [$out]"
 echo "-- it reads a raw or a cleaned pane alike"
 assert_eq "a cleaned pane" "$(hh_pane_clean < "$W/06-working-4s.ansi" | hh_pane_working_seconds)" "3"
-echo "-- the pattern sits beside HH_DIALOG_TEXT"
-a=$(grep -n '^HH_DIALOG_TEXT=' "$HH_REPO_ROOT/bin/hh-lib.sh" | cut -d: -f1); b=$(grep -n '^HH_WORKING_RE=' "$HH_REPO_ROOT/bin/hh-lib.sh" | cut -d: -f1)
-[ -n "$a" ] && [ -n "$b" ] && [ "$((b - a))" -le 12 ] && [ "$b" -ge "$a" ] && ok "HH_WORKING_RE is within twelve lines of HH_DIALOG_TEXT" || bad "HH_WORKING_RE ($b) is not beside HH_DIALOG_TEXT ($a)"
+echo "-- the pattern sits beside the idle check's header"
+a=$(grep -n '^# TIED TO THE CLAUDE CODE TERMINAL UI (checked' "$HH_REPO_ROOT/bin/hh-lib.sh" | cut -d: -f1); b=$(grep -n '^HH_WORKING_RE=' "$HH_REPO_ROOT/bin/hh-lib.sh" | cut -d: -f1)
+[ -n "$a" ] && [ -n "$b" ] && [ "$((b - a))" -le 12 ] && [ "$b" -ge "$a" ] && ok "HH_WORKING_RE is within twelve lines of the idle check's header" || bad "HH_WORKING_RE ($b) is not beside the idle check's header ($a)"
 t_done
