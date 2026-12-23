@@ -40,8 +40,8 @@ OUT="$DIR/watch.json"; LOCK="$DIR/watch.lock"
 if [ "$cmd" = once ] || [ "$cmd" = loop ]; then
   # inside a project, ROOT is no hub: the hub is the one above it, and "away" is asked of the owner's delegate file, not of a folder
   if [ "$FORM" = hub ]; then hub=$ROOT; else hub=$(hh_hub_find) || hub=""; fi
-  away=0; hh_jq_resolve
-  if [ -n "$HH_JQ" ]; then hh_delegate_mine && away=1 || [ "$HH_DR_ABSENT" = 1 ] || away=1; fi
+  away=0; hh_jq_resolve; HH_DR_ABSENT=""
+  if [ -n "$HH_JQ" ]; then hh_delegate_mine && away=1 || [ "${HH_DR_ABSENT:-}" = 1 ] || away=1; fi
   if cpid=$(hh_claude_ancestor); then
     hh_only_marked_hub "${hub:-/}" "hh-watch --$cmd"
     if [ -z "$hub" ] && [ "$away" = 1 ]; then

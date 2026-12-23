@@ -8,7 +8,6 @@
 set -u
 . "$(dirname "$0")/hh-lib.sh"
 . "$(dirname "$0")/hh-close.sh"
-HH_BIN=$(cd "$(dirname "$0")" && pwd -P)
 USAGE="usage: hh-self-close <orchestrator agent> [--still s] [--max s]"
 name=""; still=15; max=900
 while [ $# -gt 0 ]; do
