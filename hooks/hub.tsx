@@ -207,13 +207,14 @@ async function realPath($: EngineInterface, path: string): Promise<string | null
   }
 }
 
-async function projectFolders($: EngineInterface, root: string): Promise<string[]> {
+// null when the list cannot be read
+async function projectFolders($: EngineInterface, root: string): Promise<string[] | null> {
   try {
     const text = await $.fs.read(`${root}/${HUB_DIR}/projects.json`)
     const list = (JSON.parse(typeof text === 'string' ? text : '{}') as { projects?: { home?: string; repos?: string[] }[] }).projects ?? []
     return list.flatMap(p => [p.home ?? '', ...(p.repos ?? [])]).filter(f => f !== '').map(f => (f.startsWith('/') ? f : `${root}/${f}`))
   } catch {
-    return []
+    return null
   }
 }
 
@@ -228,8 +229,12 @@ async function editRefusal($: EngineInterface, path: string): Promise<string | n
   const abs = path.startsWith('/') ? path : `${root}/${path}`
   const real = (await realPath($, abs)) ?? abs
   if (inside(real, await realPath($, `${root}/${HUB_DIR}`))) return null
-  const folders = await Promise.all([root, ...(await projectFolders($, root))].map(f => realPath($, f)))
-  return folders.some(f => inside(real, f)) ? `${KEEP_OFF} (${path})` : null
+  const listed = await projectFolders($, root)
+  const folders = await Promise.all((listed ?? []).map(f => realPath($, f)))
+  if (folders.some(f => inside(real, f))) return `${KEEP_OFF} (${path})`
+  if (!inside(real, await realPath($, root))) return null
+  // in the work folder and in no project: no orchestrator owns it. Without the list, nothing is claimed about the path
+  return listed ? `the hub writes only under ${HUB_DIR}/ in its work folder, and this path is in no project: write it there (${path})` : `${KEEP_OFF} (${path})`
 }
 
 // git commands that change a repository; read-only ones (status, log, diff, show) pass. Best effort: a shell can always
