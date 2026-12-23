@@ -1,0 +1,24 @@
+ ▝▝   ▝▝   /tmp/work · /rc
+
+  ✉ You've got mail · a letter from the Claude Code team · /letter to open
+
+❯ Read quote.txt and reply with exactly its five lines as plain text, no code
+  block, nothing before or after them.
+
+⏺ Skill(hivehouse:hub)
+  ⎿  Loaded skill · 8 tools allowed
+  ⎿  Allowed by auto mode
+
+  Read 2 files, ran 3 shell commands
+
+⏺ ────────────────────────
+  Which colour?
+  ❯ 1. Blue
+    2. Green
+  enter to select · esc to cancel
+
+───────────────────────────────────────────────────────────── ──── sample-agent ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  /tmp/work [Sonnet 5.6] ctx:6%
+  ⏵⏵ auto mode on (shift+tab to cycle)

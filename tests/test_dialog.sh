@@ -255,4 +255,40 @@ for f in "$F"/*.ansi; do
 done
 assert_eq "over every captured screen" "$split" ""
 assert_eq "the older /exit question, under a ▔ line" "$(idle_of 09-background-exit)" "3"
+# ---- a reply that ends in a quoted dialog: two real screens of 2.1.357, the empty box right under it ----
+for n in 32-quoted-reply-plain 33-quoted-reply-fenced; do
+  assert_eq "$n is idle" "$(idle_of "$n")" "0"
+  dlg "$n" >/dev/null; assert_status "...and no dialog to answer" $? 3
+done
+# closed <capture>: that screen with one more sentence of the reply under its last quoted footer
+closed() { perl -0pe 's/\A(.*enter to select[^\n]*\n)/$1  That is all.\n/s' "$F/$1.ansi"; }
+for n in 32-quoted-reply-plain 33-quoted-reply-fenced; do
+  assert_eq "(the sentence is there)" "$(closed "$n" | grep -c 'That is all')" "1"
+  assert_eq "$n with one closing sentence under the quoted footer is idle" "$(closed "$n" | idle)" "0"
+done
+q=$(box '⏺ done' '  ────────────────────────' '  A new question' '  ❯ 1. Yes' '    2. No' '  press y to choose' | idle); assert_eq "a quoted dialog with a footer we do not know, under an indented rule, is idle" "$q" "0"
+q=$(box '⏺ ────────────────────────' '  A new question' '  ❯ 1. Yes' '  press y to choose' | idle); assert_eq "...and with the rule on the reply's own line" "$q" "0"
+q=$( (cat "$F/33-quoted-reply-fenced.ansi" "$F/10-ask-single.ansi") | hh_dialog_parse)
+assert_eq "a quoted one with a real dialog below it: the lower one is read" "$(j "$q" .fingerprint)" "$(j "$(dlg 10-ask-single)" .fingerprint)"
+# what cannot be told from a drawing nobody knows stays not idle
+never0 "$(box '⏺ done' '  Pick' '  ❯ 1. Yes' '  enter to select · esc to cancel' | idle)" "an indented cursor row and footer with no rule at all"
+never0 "$(box '  ────────────────────────' '  Which colour?' '  ❯ 1. Blue' '  enter to select · esc to cancel' | idle)" "the same quote with the reply's start scrolled off"
+never0 "$(box '⏺ done' ' ────────────────────────' ' Which colour?' ' ❯ 1. Blue' ' enter to select · esc to cancel' | idle)" "a block indented by one column, as some dialogs are"
+# every real dialog with its own top rule cut off: the conversation above it must not turn it into a quote
+cut_rule() { perl -e 'open my $h, "<", $ARGV[0] or die; my @l = <$h>; my ($f) = grep { $l[$_] =~ /(?:Esc|Enter) to /i } reverse 0 .. $#l; for (my $i = $f; $i >= 0; $i--) { (my $t = $l[$i]) =~ s/\e\[[0-9;]*m//g; if ($t =~ /^(?:\xe2\x94\x80|\xe2\x96\x94){4,}/) { splice @l, $i, 1; last } } print @l' "$F/$1.ansi"; }
+for n in 01-trust-folder 03-bash-permission 04-write-permission 09-background-exit 10-ask-single 11-ask-two 12-two-after-digit-2 13-ask-multi 14-multi-after-digit-2 15-bash-permission 16-write-permission 17-trust 18-single-after-digit-2 21-bg-exit 22-two-after-digit-1 23-trust-down 28-ask-narrow 29-ask-wide; do
+  never0 "$(cut_rule "$n" | idle)" "$n with its top rule cut off"
+done
+
+# ---- the one question status and recover ask of a pane ----
+t_setup
+on_pane() {  # on_pane <capture>: 0 when hh_pane_question says a dialog waits on a real pane that shows it
+  local p
+  p=$(hh_tmux new-session -d -x 100 -y 60 -P -F '#{pane_id}' "cat '$F/$1.ansi'; sleep 60"); sleep 0.5
+  hh_pane_question "" "$p"; echo $?
+  hh_tmux kill-pane -t "$p" 2>/dev/null
+}
+assert_eq "a pane with a picker above an empty box waits on a question" "$(on_pane 18-single-after-digit-2)" "0"
+assert_eq "a pane whose reply ends in a quoted dialog does not" "$(on_pane 33-quoted-reply-fenced)" "1"
+
 t_done

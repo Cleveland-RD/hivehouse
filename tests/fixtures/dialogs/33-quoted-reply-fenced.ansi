@@ -1,0 +1,24 @@
+
+⏺ ────────────────────────
+  Which colour?
+  ❯ 1. Blue
+    2. Green
+  enter to select · esc to cancel
+
+❯ Now the same five lines once more, inside a code block, nothing after it.
+
+⏺ Note first: my handoff is stale (your later messages, ending with the hh-hub
+  rotate one, aren't in it), so I've run hh-hub heard and am acting on nothing
+  old.
+
+  ────────────────────────
+  Which colour?
+  ❯ 1. Blue
+    2. Green
+  enter to select · esc to cancel
+
+───────────────────────────────────────────────────────────── ──── sample-agent ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  /tmp/work [Sonnet 5.6] ctx:6%
+  ⏵⏵ auto mode on (shift+tab to cycle)
