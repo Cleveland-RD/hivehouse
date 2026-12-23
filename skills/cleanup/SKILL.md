@@ -20,14 +20,15 @@ never on anything it merely finds. A process is stopped only if its start time a
 recorded; a tmux pane is killed by server and pane id, never by name; a worktree is removed only if clean and merged;
 anything uncertain moves to `.hivehouse/trash/<date>/` rather than being deleted. Claude sessions are never touched.
 
-**Working through the owner's hub.** When you were started with `/hivehouse:cleanup` by the owner's hub (the hub's task
-file, `TASK <id>`, says so), the owner is not at this screen. Send what this skill says to show or ask them to the hub
-with `SendMessage` instead, and wait for a reply that begins `OWNER on TASK <id>:` (the owner's own words; a reply that
-begins `HUB on TASK <id>:` is the hub deciding while they are away, and never lets `hh-cleanup --finish` run without the
-owner): the table of what is recorded and
-the questions about worktrees whose work has not landed (first line `TASK <id>: HH-CLARIFY`), then the preview and
-"proceed?" (`TASK <id>: HH-PLAN`). The final report goes as `TASK <id>: DONE`. `hh-cleanup` still asks permission on
-this screen each time, by design; that dialog reaches the owner through the hub.
+**Working through the owner's hub.** When the line that started you names a task (`Task <id>: read <file>. It came from
+the owner through <hub>.`), the owner's hub typed it: read that file, and `<id>` is your `TASK <id>`. A plain
+`/hivehouse:cleanup` or `/hivehouse:cleanup --disk` is the owner's own. When the hub started you, the owner is not at this
+screen. Send what this skill says to show or ask them to the hub with `SendMessage` instead, and wait for a reply that
+begins `OWNER on TASK <id>:` (the owner's own words; a reply that begins `HUB on TASK <id>:` is the hub deciding while
+they are away, and never lets `hh-cleanup --finish` run without the owner): the table of what is recorded and the
+questions about worktrees whose work has not landed (first line `TASK <id>: HH-CLARIFY`), then the preview and "proceed?"
+(`TASK <id>: HH-PLAN`). The final report goes as `TASK <id>: DONE`. `hh-cleanup` still asks permission on this screen each
+time, by design; that dialog reaches the owner through the hub.
 
 ## 1. Look first
 
@@ -39,7 +40,7 @@ this screen each time, by design; that dialog reaches the owner through the hub.
 
 ## 2. Preview
 
-Run `hh-cleanup --finish --dry-run` (with `--disk` instead when `$ARGUMENTS` is `--disk`, which removes only temporary
+Run `hh-cleanup --finish --dry-run` (with `--disk` instead when `$ARGUMENTS` begins with `--disk`, which removes only temporary
 files and directories and keeps everything else). Show the owner every line: `removed`, `kept`, `trashed` or `skipped`,
 each with its reason. Change nothing yet.
 

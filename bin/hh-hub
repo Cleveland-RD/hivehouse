@@ -1171,7 +1171,7 @@ run)
   entry=$(hh_self_entry "$O_ROOT")
   rsocket=$(printf '%s' "$entry" | jq -r '.socket // empty'); rpane=$(printf '%s' "$entry" | jq -r '.pane // empty')
   [ -n "$rpane" ] || hh_die 4 "$name's orchestrator has no pane recorded"
-  if [ "$skill" = overnight ]; then rline=$(overnight_line "$id" "$tf" "$hn"); else rline="/$PLUGIN:cleanup$disk"; fi
+  if [ "$skill" = overnight ]; then rline=$(overnight_line "$id" "$tf" "$hn"); else rline="/$PLUGIN:cleanup$disk Task $id: read $tf. It came from the owner through $hn."; fi
   rf="$root/$HH_HUB_DIR/runs/$name.json"
   lock "$root"
   if [ -f "$rf" ] && sending "$rf"; then hh_die 4 "another hh-hub run is typing into $name's orchestrator; it reports when it is done"; fi
