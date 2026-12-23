@@ -111,6 +111,11 @@ own cmd $NOON "$T_PLUGIN:hub" "${PICK#* }"; assert_eq "the pickup line typed aft
 own cmd $NOON "$T_PLUGIN:hub" ""; assert_eq "...nor the bare command hh-hub start launches with" "$(said)" ""
 own queued $NOON human "$PICK"; assert_eq "...nor the pickup line taken in mid-turn" "$(said)" ""
 own cmd $NOON "$T_PLUGIN:hub" "status of the app"; assert_contains "the owner's words after the hub command count" "$(said)" "$NOON"
+CU="$H/$T_STATE/$T_CUSTOM/rules"; mkdir -p "$CU"; chmod 755 "$H/$T_STATE" "$H/$T_STATE/$T_CUSTOM" "$CU"
+printf '/{plugin}:hub status: then read {handoff}\n' > "$CU/hub-pickup.md"; chmod 644 "$CU/hub-pickup.md"
+own cmd $NOON "$T_PLUGIN:hub" "status of the app"; assert_contains "a custom line that is a command does not swallow the owner's words that begin alike" "$(said)" "$NOON"
+own cmd $NOON "$T_PLUGIN:hub" "status: then read $HF"; assert_eq "...while that line itself does not count" "$(said)" ""
+rm -f "$CU/hub-pickup.md"
 own cmd $NOON "goal" "ship it"; assert_contains "...and another slash command" "$(said)" "$NOON"
 CU="$H/$T_STATE/$T_CUSTOM/rules"; mkdir -p "$CU"; chmod 755 "$H/$T_STATE" "$H/$T_STATE/$T_CUSTOM" "$CU"
 printf 'Hub {name}, carry on from {handoff}\n' > "$CU/hub-pickup.md"; chmod 644 "$CU/hub-pickup.md"
@@ -172,18 +177,35 @@ lacks "...not the wrapper around them" "$got" "wrapper"
 lacks "...no task note" "$got" "done"
 lacks "...not the pickup line" "$got" "START HERE"
 assert_contains "...each with its time" "$got" "$TEN"
-for i in $(seq -w 1 30); do typed "2026-12-01T10:00:${i}Z" "msg-$i"; done > "$(tr_of s1)"
+# the owner's last 4 are kept apart from the other sessions' last 8, so that a busy team cannot push the owner's words out
+{ for i in $(seq -w 1 30); do typed "2026-12-01T10:00:${i}Z" "own-$i"; done; for i in $(seq -w 1 30); do peer "2026-12-01T10:01:${i}Z" "lead-$i"; done; } > "$(tr_of s1)"
 got=$(heard)
-assert_contains "...the newest is there" "$got" "msg-30"
-lacks "...the oldest is not" "$got" "msg-01"
-assert_eq "...8 lines" "$(printf '%s\n' "$got" | grep -c '')" "8"
+assert_contains "...the owner's newest is there" "$got" "own-30"
+assert_contains "...and the fourth newest" "$got" "own-27"
+lacks "...not the fifth" "$got" "own-26"
+assert_contains "...the other sessions' newest" "$got" "lead-30"
+assert_contains "...and their eighth newest" "$got" "lead-23"
+lacks "...not the ninth" "$got" "lead-22"
+assert_eq "...12 lines" "$(printf '%s\n' "$got" | grep -c '')" "12"
+{ typed $TEN "the one owner message"; for i in $(seq -w 1 20); do peer "2026-12-01T11:00:${i}Z" "lead-$i"; done; } > "$(tr_of s1)"
+got=$(heard)
+assert_contains "an owner message followed by 20 of others is still printed, first in time" "$(printf '%s\n' "$got" | head -1)" "owner: the one owner message"
+# a cut message says so, with its whole length
+long() { local t; t=$(printf '%*s' "$1" ''); printf '%s' "${t// /x}"; }
+{ typed $TEN "$(long 5000)"; typed $ELEVEN "$(long 3997)END"; peer $NOON "$(long 1500)"; peer $NOON "short one"; } > "$(tr_of s1)"
+got=$(heard)
+assert_contains "a long owner message is marked as cut" "$got" "[cut, 5000 characters]"
+assert_contains "...and another session's" "$got" "[cut, 1500 characters]"
+assert_contains "the owner's words are whole up to 4000 characters" "$got" "xxxEND"
+assert_eq "...and nothing else is marked" "$(printf '%s\n' "$got" | grep -c 'cut, ')" "2"
+assert_eq "...a session's message keeps 1000 characters" "$(printf '%s\n' "$got" | grep 'cut, 1500' | sed 's/.*session: //; s/\.\.\. \[cut.*//' | tr -d '\n' | wc -c | tr -d ' ')" "1000"
 rm -f "$(tr_of s1)"; heard >/dev/null; assert_status "no transcript of the session before is said" $? 2
 start; run 'rec s2; me'; heard >/dev/null; assert_status "no session before is said" $? 2
 heard_hook=$(jq -nc --arg d "$H" '{tool_name:"Bash",cwd:$d,tool_input:{command:"hh-hub heard"}}')
 printf '%s' "$heard_hook" | HH_AWAY_BYPASS=1 HH_PROJECT="$H" HH_AWAY_HUB="$H" HH_AWAY_MCP_ALLOW= "$HH_REPO_ROOT/bin/hh-away-hook" >/dev/null 2>&1
 assert_status "the away hook lets the hub run it" $? 0
 assert_contains "the skill names the command" "$skill" "hh-hub heard"
-assert_contains "...and how many it prints" "$skill" "last 8"
+for w in "last 4" "last 8" "4000" "1000" "[cut"; do assert_contains "...and what it prints and cuts: $w" "$skill" "$w"; done
 
 # ---- the words: the template, the skill, the pickup line, the docs ----
 tpl=$(cat "$HH_REPO_ROOT/rules/hub-handoff.md")
