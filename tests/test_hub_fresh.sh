@@ -227,6 +227,11 @@ older; run 'rec s3; me'
 assert_contains "an older record of another conversation is compared, as any" "$(said)" "handoff: STALE: "
 assert_eq "...with no word of an older version" "$(note)" ""
 
+written $AT9; start; run 'rec s1; me'
+assert_contains "a handoff and no hub.json: unknown" "$(said)" "handoff: unknown: "
+run 'rec s1; me'
+lacks "...and the next self does not blame an older version for the record it wrote itself" "$(cat "$T_TMP/self.err")" "older version"
+
 # ---- the owner's answer to the hub's own question ----
 # as Claude Code records it: a tool result with no origin, the questions and the answers beside it
 answer() {  # answer <time> <answers as JSON> [<jq filter>]
@@ -246,6 +251,15 @@ line=$(heard | grep -F "the fix")
 for w in "Which first?" "And then?" "the docs"; do assert_contains "two questions of one picker: $w" "$line" "$w"; done
 { typed $TEN one; answer $NOON '{}'; answer $NOON '{"Q?":"a"}' '.isSidechain = true'; answer $NOON '{"Q?":"a"}' 'del(.toolUseResult.questions)'; } > "$(tr_of s1)"; after_clear
 assert_eq "no answer, a subagent's, or a result that is no picker's: nobody's message" "$(said)" ""
+{ typed $TEN one; answer $NOON '{"Which ones?":["the fix","the docs"]}'; } > "$(tr_of s1)"; after_clear
+assert_contains "a multi-select answer is a list: stale as any" "$(said)" "handoff: STALE: "
+line=$(heard | grep -F "Which ones?")
+for w in "the fix" "the docs"; do assert_contains "...and heard shows both choices with the question: $w" "$line" "$w"; done
+# most tool results are a string or a list, and none of them may make the transcript unreadable
+result() { jq -nc --arg t "$(ms "$1")" --argjson r "$2" '{type:"user", isSidechain:false, timestamp:$t, message:{role:"user", content:[{type:"tool_result", tool_use_id:"b", content:"x"}]}, toolUseResult:$r}'; }
+{ typed $NOON "owner words one"; result $NOON '"Error: it failed"'; result $NOON '[{"type":"text","text":"ok"}]'; } > "$(tr_of s1)"; after_clear
+assert_contains "tool results that are a string or a list leave the transcript readable" "$(said)" "handoff: STALE: "
+assert_contains "...and heard still prints the owner's words" "$(heard)" "owner words one"
 { for i in 1 2 3 4; do typed "2026-12-01T09:00:0${i}Z" "own-$i"; done; answer $NOON '{"Q?":"the newest"}'; } > "$(tr_of s1)"; after_clear; got=$(heard)
 assert_contains "an answer is one of the owner's last 4" "$got" "the newest"
 lacks "...so the oldest of five goes" "$got" "own-1"
