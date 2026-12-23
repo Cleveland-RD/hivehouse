@@ -835,8 +835,11 @@ hh_hub_window() {  # hh_hub_window <hub root>: "<recorded|guess> <window>"
 # The hub's own session id: the session record of the recorded Claude (a /clear changes the id there), else the id hh-hub self recorded. The one
 # place it is decided; the level and the Stop hook's "is this the hub's own session" both ask it.
 hh_hub_session() {  # hh_hub_session <hub root>
-  local hf="$1/$HH_HUB_DIR/hub.json" sid
-  sid=$(hh_session_record "$(hh_json_get "$hf" .claude_pid)" .sessionId); [ -n "$sid" ] || sid=$(hh_json_get "$hf" .session_id)
+  local hf="$1/$HH_HUB_DIR/hub.json" sid="" pid
+  # the record of the pid counts only while that pid is still the recorded Claude: after a restart another one can hold it
+  pid=$(hh_json_get "$hf" .claude_pid)
+  ! hh_claude_is "$pid" "$(hh_json_get "$hf" .claude_started)" || sid=$(hh_session_record "$pid" .sessionId)
+  [ -n "$sid" ] || sid=$(hh_json_get "$hf" .session_id)
   printf '%s' "$sid"
 }
 # The hub's own level, the one reading `hh-hub context` and the Stop hook share: its session's transcript (the session record of the recorded
