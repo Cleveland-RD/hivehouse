@@ -22,7 +22,7 @@ block() {  # block <file>: the START HERE block's bytes, or -1 without one
   perl -e 'my ($in, $n, $fence) = (0, 0, "");
     while (<STDIN>) {
       if ($fence eq "") {
-        if (/^ {0,3}(`{3,}|~{3,})/) { $fence = $1 }
+        if (/^ {0,3}(?:(`{3,})[^`]*$|(~{3,}))/) { $fence = defined $1 ? $1 : $2 }
         elsif (/^## /) { last if $in; $in = 1 if /^## START HERE/ }
       } elsif (/^ {0,3}\Q$fence\E[`~]*[ \t\r]*$/) { $fence = "" }
       $n += length if $in;

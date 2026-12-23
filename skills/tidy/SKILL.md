@@ -40,6 +40,7 @@ words. No answer is no yes. While the owner is away there is nobody to say it: h
 - A handoff over its cap: trim only the handoff of the session this runs in. For another live agent, list the file and ask
   that agent to do it, since it may be writing it. The order is: write the older log lines to the archive file, read it
   back and compare, and only then rewrite the handoff. No line leaves the handoff that is not proven to be in the archive.
+  The archive file is added to, never overwritten: a second tidy on the same day puts its lines after the first ones.
 - The mark is added beside the ruling: its own words are never altered or cut.
 - A file that git tracks is only listed: moving it out would be a deletion in a commit, and a mark in it an edit, which
   are the project's own changes to make.
