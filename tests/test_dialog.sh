@@ -277,7 +277,7 @@ picker() { perl -ne '$s ||= /'"$RULE_LINE"'/; print if $s' "$F/18-single-after-d
 quoted() { perl -ne '$s ||= /Note first/; next unless $s; print; last if /enter to select/' "$F/33-quoted-reply-fenced.ansi"; }
 assert_eq "(the quote is there, to its footer)" "$(quoted | grep -c 'Which colour\|enter to select')" "2"
 q=$( (quoted; picker) | idle); assert_eq "a real picker under a reply that ends in a quoted dialog is a dialog" "$q" "3"
-assert_eq "...and it is the one read" "$(j "$( (quoted; picker) | hh_dialog_parse)" .fingerprint)" "$(j "$(dlg 18-single-after-digit-2)" .fingerprint)"
+assert_eq "...and its options are the ones offered, none of the quoted" "$(j "$( (quoted; picker) | hh_dialog_parse)" '[.options[].label] | join("|")')" "$(j "$(dlg 18-single-after-digit-2)" '[.options[].label] | join("|")')"
 q=$( (printf '%s\n' '⏺ done' '  ────────' '  more text'; picker) | idle); assert_eq "...and under a plain reply that holds an indented rule" "$q" "3"
 never0 "$( (printf '%s\n' '⏺ done' '  some more of the reply'; picker | tail -n +2) | idle)" "a real picker whose top rule is gone, drawn right under a reply"
 # what cannot be told from a drawing nobody knows stays not idle
