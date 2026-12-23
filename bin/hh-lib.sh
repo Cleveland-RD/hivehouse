@@ -1214,6 +1214,20 @@ hh_is_branch_name() {  # hh_is_branch_name <name>: 0 when it is one
   return 0
 }
 
+# A new branch (hh-spawn, hh-remote-sync start-agent) matches the branch_pattern option, a bash extended regular expression taken as
+# written, in the C locale; an empty value is plugin.json's default. A pattern bash cannot read is refused, never read as matching.
+# --base and the branch an agent already has (--respawn) are not checked: existing branches are not renamed.
+hh_check_new_branch() {  # hh_check_new_branch <branch>: exits 4 unless it matches
+  local pat rc
+  pat=$(hh_option_value branch_pattern) && [ -n "$pat" ] || hh_die 4 "cannot read the branch_pattern option"
+  (LC_ALL=C; [[ $1 =~ $pat ]]) 2>/dev/null; rc=$?
+  case "$rc" in
+    0) ;;
+    1) hh_die 4 "the branch $1 does not match the branch_pattern option $pat (with the default pattern, for example ana/add-export-button)" ;;
+    *) hh_die 4 "the branch_pattern option is not a valid regular expression: $pat (nothing was made)" ;;
+  esac
+}
+
 # A remote host as hivehouse takes one (hh-remote-sync's host, the manifest's host): letters, digits, '.', '_', '@' and
 # '-', not starting with '-', which ssh would read as an option.
 hh_is_host_name() {  # hh_is_host_name <name>: 0 when it is one

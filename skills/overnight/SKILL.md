@@ -98,7 +98,9 @@ Over ssh, with `hh-remote-sync`, in this order, each on its own call:
   are compared by key hash and never printed;
 - `start-agent`: how an agent starts there (step 5). First send the agent's `role.md` and `RULES.md` to
   `<root>/.hivehouse/team/<agent>/` with `files`, then `hh-remote-sync start-agent <host> <root> <agent> --model … --effort …
-  --mode <resolved>` (add `--worktree <abs> --branch <b> --base <b>` for a worktree). It runs the remote's own `hh-spawn`, in
+  --mode <resolved>` (add `--worktree <abs> --branch <b> --base <b>` for a worktree; `<b>` for `--branch` follows the project's own standard,
+  else `<branch_prefix>/<short-description>`, with `${user_config.branch_prefix}` as branch_prefix; when that is empty, take each branch's name
+  from the plan the owner approved, and ask for the prefix while planning, never during the night). It runs the remote's own `hh-spawn`, in
   the resolved mode and never in bypass, and asks permission each time.
 
 Start the dev servers there and health-check them before the team starts.

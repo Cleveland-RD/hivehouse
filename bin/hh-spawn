@@ -136,6 +136,8 @@ else
     [ -n "$branch" ] && [ -n "$base" ] || hh_die 64 "--worktree needs --branch and --base"
     case "$wt" in /*) ;; *) hh_die 4 "--worktree must be an absolute path" ;; esac
     for b in "$branch" "$base"; do hh_is_branch_name "$b" || hh_die 4 "bad branch name: $b"; done
+    # checked where a branch would be made: a work tree that is there already keeps the branch it has, whatever its name
+    [ -n "$respawn" ] || [ -e "$wt" ] || hh_check_new_branch "$branch"
   fi
   ROOT=$(hh_project_root) || exit $?
   hh_check_mode "$mode" hh-spawn "$ROOT"   # bypassPermissions only while the owner is away, for a marked caller (needs the project's root)

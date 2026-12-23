@@ -26,6 +26,9 @@ binds, but nothing catches its breach, so it is never counted as enforced. Once 
 
 ## Git
 
+**Name a branch by the project's own standard.** Without one: `<name>/<short-description>`, lower case, words joined by
+hyphens, 3 to 5 words. One pattern per project is what lets the owner find a branch.
+
 **Never `git stash`.** The stash list is shared by every worktree of a repository; a push in one and a pop in another
 applies someone else's work. Copy the file aside instead.
 

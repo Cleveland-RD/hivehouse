@@ -121,7 +121,9 @@ name:
 
 `hh-spawn --agent <name> --role <the path `hh-resolve role <role>` printed> --rules <the path `hh-resolve rules` printed> --model <model> --effort <effort> --mode <resolved permission mode> --window <window> [--worktree <absolute path> --branch <branch> --base <branch>]`
 
-Agents that build get their own worktree beside the project (never inside it). `hh-spawn` refuses
+Agents that build get their own worktree beside the project (never inside it). Their branch follows the project's own
+standard; without one it is `<branch_prefix>/<short-description>` (3 to 5 words, lower case, hyphens), where branch_prefix
+is `${user_config.branch_prefix}`; when that is empty and the project has no standard, ask the owner for it once. `hh-spawn` refuses
 `bypassPermissions` except while the owner is away (delegate mode, from the hub), when the resolved mode itself is
 `bypassPermissions` and `hh-spawn` checks it again; never try to get around that, and never pass it by hand. It copies the role and rules into `.hivehouse/team/<agent>/`, creates
 the handoff, records the pane and manifest entries, and waits for the pane to be idle before sending the pickup line.

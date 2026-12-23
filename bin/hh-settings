@@ -19,6 +19,7 @@ if [ "${1:-}" = option ] && [ $# -ge 2 ] && [ $# -le 3 ]; then
   case "$2" in   # plugin.json lists no values for these, so each is checked here
     effort_builder|effort_reviewer) case "$val" in low|medium|high|xhigh|max) ;; *) hh_die 4 "bad value for $2: $val (one of low, medium, high, xhigh, max)" ;; esac ;;
     commit_style) case "$val" in conventional|free) ;; *) hh_die 4 "bad value for $2: $val (conventional or free)" ;; esac ;;
+    branch_prefix) [ -z "$val" ] || { hh_is_branch_name "$val" && [ "${val%/}" = "$val" ]; } || hh_die 4 "bad value for $2: $val (a branch name's start, without the last '/', for example ana)" ;;
     permission_mode_local) hh_mode_rank "$val" >/dev/null && [ "$val" != bypassPermissions ] || hh_die 4 "bad value for $2: $val (one of plan, dontAsk, default, acceptEdits, auto)" ;;
   esac
   printf '%s\n' "$val"

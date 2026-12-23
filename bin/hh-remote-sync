@@ -264,6 +264,7 @@ start-agent)
     abs_ok "$wt" || hh_die 4 "--worktree must be an absolute path without . or ..: $wt"
     hh_is_branch_name "$branch" || hh_die 4 "bad branch name: $branch"
     hh_is_branch_name "$base" || hh_die 4 "bad base: $base"
+    hh_check_new_branch "$branch"
   fi
   ip=$(install_path) || exit $?
   reach; need_remote_root "$rroot"
