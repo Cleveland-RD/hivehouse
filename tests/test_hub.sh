@@ -393,6 +393,13 @@ ru_pane dialogfile "$FX/04-write-permission.ansi"; sleep 1
 efp=$(jj "$(hub dialog ru)" .fingerprint)
 hub answer ru --choice esc --seen "$efp" >/dev/null 2>&1; assert_status "esc" $? 0
 assert_eq "...one Escape" "$(seq_of)" "KEY: ESC "
+# secondary text drawn dim (Claude Code 2.1.357), a real capture: the hub shows it, status says so, a digit reaches the pane
+ru_pane dialogfile "$FX/34-dim-permission.ansi"; sleep 1
+dd=$(hub dialog ru); assert_status "a dialog with a dim footer and dim digits" $? 0
+assert_eq "...its four options" "$(jj "$dd" '[.options[].n] | join(",")')" "1,2,3,4"
+assert_eq "...status says a question waits" "$(hub status ru --json | jq -r '.projects[0].orchestrator.question')" "true"
+ao=$(hub answer ru --choice 1 --seen "$(jj "$dd" .fingerprint)" 2>/dev/null); assert_status "...and it is answered" $? 0
+assert_eq "...the digit reaches the pane" "$(seq_of)" "KEY: 1 "
 # a question that needs the owner's own text is never answered by the hub
 ru_pane dialogfile "$FX/05-ask-user-question.ansi"; sleep 1
 qfp=$(jj "$(hub dialog ru)" .fingerprint)

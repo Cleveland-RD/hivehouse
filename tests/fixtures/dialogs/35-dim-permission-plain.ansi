@@ -1,0 +1,24 @@
+
+› Message from @sample-orchestrator: BRIEF: throwaway permission test in the
+  sample folder. (ctrl+o to expand)
+
+⏺ Running 1 shell command…
+  ⎿  $ cd /private/tmp/hhrestart.3PDnMM/work/sample && touch asker-was-here.txt
+     && ls -l asker-was-here.txt
+
+────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Create the test marker file
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ cd /private/tmp/hhrestart.3PDnMM/work/sample && touch asker-was-here.txt &&
+ │  ls -l asker-was-here.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /private/tmp/hhrestart.3PDnMM/work/sample
+      from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+───────────────────────────────────────────────────────────────── sample-asker ─

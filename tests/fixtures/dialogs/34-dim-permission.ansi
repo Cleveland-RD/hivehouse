@@ -1,0 +1,24 @@
+
+[2m[37m› Message from @sample-orchestrator[3m: BRIEF: throwaway permission test in the[0m    
+  [2;3m[37msample folder. [0;2m[37m(ctrl+o to expand)[0m                                             
+
+ [2m[37m [0mRunning [1m1 [0mshell command…                                                      
+  [2m[37m⎿  $ cd /private/tmp/hhrestart.3PDnMM/work/sample && touch asker-was-here.txt[0m 
+     [2m[37m&& ls -l asker-was-here.txt[0m                                                
+
+[94m────────────────────────────────────────────────────────────────────────────────
+ [1mBash command
+ [0;2m[37mCreate the test marker file[0m                                                    
+[37m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ [2m[39m│ [0mcd /private/tmp/hhrestart.3PDnMM/work/sample && touch asker-was-here.txt &&
+ [2m│  [0mls -l asker-was-here.txt       
+[37m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ [39mDo you want to proceed?                                         
+ [94m❯ [2m[37m1. [0m[94mYes
+   [2m[37m2. [0mYes, and always allow access to [1m/private/tmp/hhrestart.3PDnMM/work/sample
+[0m      from this project                                                       
+   [2m[37m3. [0mYes, and switch to auto mode [2m[37m· auto mode handles these prompts for you[0m    
+   [2m[37m4. [0mNo                              
+
+ [2m[37mtab to amend · ctrl+x r to report unwanted prompt · esc to cancel[0m            
+[37m───────────────────────────────────────────────────────────────── sample-asker ─

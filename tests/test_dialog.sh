@@ -140,8 +140,9 @@ printf '%s\n' "$odd" | hh_dialog_parse >/dev/null; assert_status "...and nothing
 q=$(box '────────────────────────' '⏺ Choose one:' '  ❯ 1. Yes' | hh_pane_idle_text; echo $?); assert_eq "...a list in a reply, under a markdown rule, is idle" "$q" "0"
 
 # ---- the screens read before keep their text, so a fingerprint the hub was shown still matches ----
+# 04 keeps the dim line number of its file preview, which was dropped before
 for p in 01-trust-folder:146973816aaa6a19b7010df303925d6608e34b6c 01c-trust-after-down:dc8fa1bfdb51f6275950e1b3b724a6c32dd1e9e4 \
-  03-bash-permission:ab2cacee742c1bf93c448b77089a288f46c5c45a 04-write-permission:7071776fa21c755d703d3e9125142fe4d2efc6e1 \
+  03-bash-permission:ab2cacee742c1bf93c448b77089a288f46c5c45a 04-write-permission:bc2f4e1347a8b7da037dd570ce75498e3ed860ee \
   05-ask-user-question:058c9b735e01460fbd105da4b376cdd660ab3cad; do
   assert_eq "${p%%:*}: the same fingerprint as before" "$(j "$(dlg "${p%%:*}")" .fingerprint)" "${p#*:}"
 done
@@ -300,5 +301,74 @@ on_pane() {  # on_pane <capture>: 0 when hh_pane_question says a dialog waits on
 }
 assert_eq "a pane with a picker above an empty box waits on a question" "$(on_pane 18-single-after-digit-2)" "0"
 assert_eq "a pane whose reply ends in a quoted dialog does not" "$(on_pane 33-quoted-reply-fenced)" "1"
+
+# ---- secondary text drawn DIM (Claude Code 2.1.357): footer, option digits, notes. Only the prompt box's placeholder is dropped ----
+# 34 is a real capture with -e, 35 the same screen without: one dialog, one answer.
+for n in 34-dim-permission 35-dim-permission-plain; do
+  assert_eq "$n is a dialog to whatever waits for idle" "$(idle_of "$n")" "3"
+  q=$(hh_tmux_on() { cat "$F/$n.ansi"; }; hh_pane_question "" x; echo $?)
+  assert_eq "...and a question to whatever asks for one" "$q" "0"
+  d=$(dlg "$n"); assert_status "...and is read" $? 0
+  assert_eq "...numbered, four options" "$(j "$d" '"\(.kind) \([.options[].n] | join(","))"')" "numbered 1,2,3,4"
+  assert_eq "...their labels" "$(j "$d" '[.options[].label] | join("|")')" "Yes|Yes, and always allow access to /private/tmp/hhrestart.3PDnMM/work/sample|Yes, and switch to auto mode · auto mode handles these prompts for you|No"
+  assert_eq "...the wrapped line of the second" "$(j "$d" '.options[1].detail')" "from this project"
+  assert_eq "...the second and third save a rule" "$(j "$d" '[.options[].saves_rule] | map(tostring) | join(",")')" "false,true,true,false"
+  assert_eq "...cursor on the first, Escape offered" "$(j "$d" '"\(.cursor) \(.esc)"')" "1 true"
+done
+
+# ---- every stored screen, as stored and with every escape code taken out: the same answer ----
+T_PLAIN="$T_TMP/plain"; mkdir "$T_PLAIN"
+bare() { perl -pe 's/\e\][^\a\e]*(?:\a|\e\\)//g; s/\e\[[0-9;?]*[A-Za-z]//g' "$1"; }
+for f in "$HH_REPO_ROOT"/tests/fixtures/dialogs/*.ansi "$HH_REPO_ROOT"/tests/fixtures/working/*.ansi; do
+  n=$(basename "$f" .ansi); bare "$f" > "$T_PLAIN/$n"
+  a=$(hh_dialog_parse < "$f"); ra=$?; b=$(hh_dialog_parse < "$T_PLAIN/$n"); rb=$?
+  assert_eq "$n: the same dialog, or none, without its escape codes" "$rb $b" "$ra $a"
+  a=$(hh_pane_clean < "$f" | hh_pane_idle_text; echo $?); b=$(hh_pane_clean < "$T_PLAIN/$n" | hh_pane_idle_text; echo $?)
+  # without the codes nothing tells a placeholder from typed text: such a screen is then not idle, which is the safe side
+  if [ "$a$b" = 01 ] && grep -q $'\xe2\x9d\xaf\xc2\xa0\e\\[2m' "$f"; then b=0; fi
+  assert_eq "...the same word on idle" "$b" "$a"
+  a=$(hh_pane_working_seconds < "$f"; echo $?); b=$(hh_pane_working_seconds < "$T_PLAIN/$n"; echo $?)
+  assert_eq "...and on the working line" "$b" "$a"
+done
+
+# ---- every stored dialog redrawn with its secondary text dim, alone and above an empty prompt box ----
+# dimmed <part> <file without codes>: that part of the screen drawn dim; all = one dim run from the first line to the last
+dimmed() { P="$1" R="$HH_DIALOG_FOOTER" perl -0pe '
+  my ($on, $off, $p) = ("\e[2m\e[37m", "\e[0m", $ENV{P});
+  if ($p eq "footer") { s/^(.*(?:$ENV{R}).*)$/$on$1$off/gmi }
+  elsif ($p eq "digits") { s/^([ \t]*(?:\xe2\x9d\xaf[ \t]*)?)(\d\.[ \t])/$1$on$2$off/gm }
+  elsif ($p eq "cursor") { s/^([ \t]+\xe2\x9d\xaf)([ \t].*)$/$1$on$2$off/gm }
+  elsif ($p eq "rules") { s/^([ \t]*(?:\xe2\x94\x80|\xe2\x96\x94){4}.*)$/$on$1$off/gm }
+  else { $_ = "$on$_$off" }' "$2"; }
+emptybox() { printf '%s\n' '──────────────────────── sample-agent ─' $'\xe2\x9d\xaf\xc2\xa0\e[2mTry "a thing"\e[0m' '────────────────────────' '  ? for shortcuts'; }
+seen=0
+for f in "$HH_REPO_ROOT"/tests/fixtures/dialogs/*.ansi; do
+  n=$(basename "$f" .ansi); hh_dialog_parse < "$T_PLAIN/$n" >/dev/null || continue
+  seen=$((seen + 1))
+  # not put above a box: a screen that has one, and a picker with its cursor row at column 0 (05, an older drawing), which with a
+  # box below is taken for the box itself
+  boxes=alone; LC_ALL=C grep -qE $'^\xe2\x9d\xaf(\xc2\xa0[[:space:]]*$| [0-9]\\.)' "$T_PLAIN/$n" || boxes="alone boxed"
+  for where in $boxes; do
+    tail_of() { [ "$where" = alone ] || emptybox; }
+    want=$( (cat "$T_PLAIN/$n"; tail_of) | hh_dialog_parse) || { bad "$n $where: the plain redraw is no dialog"; continue; }
+    wrong=""
+    for part in footer digits cursor rules all; do
+      got=$( (dimmed "$part" "$T_PLAIN/$n"; tail_of) | hh_dialog_parse)
+      i=$( (dimmed "$part" "$T_PLAIN/$n"; tail_of) | hh_pane_clean | hh_pane_idle_text; echo $?)
+      [ "$i" = 3 ] && [ "$got" = "$want" ] || wrong="$wrong $part(idle $i)"
+    done
+    assert_eq "$n $where: dim text changes nothing" "$wrong" ""
+  done
+done
+[ "$seen" -ge 20 ] && ok "(the stored dialogs were redrawn: $seen)" || bad "only $seen stored dialogs redrawn"
+
+# ---- the placeholder is still dropped, where it stands ----
+rule='────────────────────────'
+ph() { printf '%s\n' '⏺ done' "$rule" "$@" "$rule" '  ? for shortcuts'; }
+two=$(ph $'\xe2\x9d\xaf\xc2\xa0\e[2mTry "a long suggestion that' $'  goes on"\e[0m')
+assert_eq "a dim placeholder over two lines: idle" "$(printf '%s\n' "$two" | hh_pane_clean | hh_pane_idle_text; echo $?)" "0"
+assert_eq "...and nothing in the box" "$(printf '%s\n' "$two" | hh_pane_prompt_text)" ""
+assert_eq "a dim completion after typed text is not typed text" "$(ph $'\xe2\x9d\xaf\xc2\xa0/ex\e[2mit\e[0m' | hh_pane_prompt_text)" "/ex"
+assert_eq "a true-colour code holds no dim" "$(printf '\e[38;2;1;2;3mkept\e[0m\n' | hh_pane_clean)" "kept"
 
 t_done

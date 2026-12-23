@@ -68,6 +68,15 @@ out=$(secs "$T_TMP/quoted.ansi"); [ $? -ne 0 ] && [ -z "$out" ] && ok "a quoted 
 out=$(secs "$T_TMP/footer.ansi"); [ $? -ne 0 ] && [ -z "$out" ] && ok "a working line below the box is unknown" || bad "footer line read as working: [$out]"
 echo "-- it reads a raw or a cleaned pane alike"
 assert_eq "a cleaned pane" "$(hh_pane_clean < "$W/06-working-4s.ansi" | hh_pane_working_seconds)" "3"
+echo "-- parts of a working screen drawn dim (Claude Code 2.1.357): read as the same screen without the codes"
+# dimline <line...> -> a file: the 7s capture with its working line replaced by those lines, escape codes and all
+dimline() { local f="$T_TMP/dim.$$.ansi"; printf '%s\n' "$@" > "$T_TMP/dim.lines"; perl -pe 's/\e\[[0-9;?]*[A-Za-z]//g' "$W/06-working-7s.ansi" | awk -v rf="$T_TMP/dim.lines" '/Effecting/ { while ((getline l < rf) > 0) print l; next } { print }' > "$f"; echo "$f"; }
+grep -q $'\e\\[2m' "$(dimline $'\e[2mx\e[0m')" && ok "(the made screen holds the dim line)" || bad "the dim line was not put in"
+assert_eq "a dim time and detail" "$(secs "$(dimline $'✶ Effecting… \e[2m\e[37m(6s · thinking)\e[0m')")" "6"
+assert_eq "a dim detail only" "$(secs "$(dimline $'✶ Effecting… (6s · \e[2mthinking\e[0m)')")" "6"
+assert_eq "a whole dim working line" "$(secs "$(dimline $'\e[2m✶ Effecting… (6s · thinking)\e[0m')")" "6"
+assert_eq "a dim Tip line under the spinner" "$(secs "$(dimline '✶ Effecting… (6s · thinking)' $'  \e[2m⎿  Tip: use /help\e[0m')")" "6"
+unknown "$(dimline '✶ Effecting… (6s · thinking)' $'  \e[2msome reply text\e[0m')" "dim text between the spinner and the box, judged like any other"
 echo "-- the pattern sits beside the idle check's header"
 a=$(grep -n '^# TIED TO THE CLAUDE CODE TERMINAL UI (checked' "$HH_REPO_ROOT/bin/hh-lib.sh" | cut -d: -f1); b=$(grep -n '^HH_WORKING_RE=' "$HH_REPO_ROOT/bin/hh-lib.sh" | cut -d: -f1)
 [ -n "$a" ] && [ -n "$b" ] && [ "$((b - a))" -le 12 ] && [ "$b" -ge "$a" ] && ok "HH_WORKING_RE is within twelve lines of the idle check's header" || bad "HH_WORKING_RE ($b) is not beside the idle check's header ($a)"
