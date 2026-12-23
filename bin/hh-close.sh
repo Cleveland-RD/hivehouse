@@ -181,8 +181,7 @@ hh_close_run() {  # hh_close_run <team root> <name> <still s> <max s> [<hub root
   hh_tmux_on "$sock" send-keys -t "$pane" Enter
   i=0
   while hh_claude_is "$cpid" "$cstarted"; do
-    # a dialog's footer is its last line; its wording is matched in either case, since 2.1.356 writes it in lower case
-    [ "$i" -lt 3 ] || ! hh_pane_text "$pane" "$sock" | grep -v '^[[:space:]]*$' | tail -1 | grep -qi 'esc to cancel' \
+    [ "$i" -lt 3 ] || { hh_pane_text "$pane" "$sock" | hh_pane_idle_text; [ $? -ne 3 ]; } \
       || failed "not closed: a question is on the screen; nothing more is typed"
     [ "$i" -lt "$max" ] || failed "$name did not end within ${max}s of /exit; nothing more is typed"
     sleep 1; i=$((i + 1))

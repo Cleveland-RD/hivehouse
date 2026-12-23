@@ -423,11 +423,10 @@ hh_queue_live() {  # hh_queue_live <queue dir>: the live tickets, oldest first; 
 
 # ---- idle detection ------------------------------------------------------------------------------------------------
 # TIED TO THE CLAUDE CODE TERMINAL UI (checked against 2.1.x). When a release changes how the prompt box is drawn or how a
-# dialog is worded, update HH_DIALOG_TEXT and hh_pane_idle_text. The prompt box is a rule, "❯", a no-break space and a dim
-# placeholder (the placeholder comes back after C-u and /clear), a rule, and a footer. A pane is idle when it is still, its
-# last lines show an empty prompt, and no dialog is up. Dialog wording is looked for from the box's top rule down only,
-# so a dialog quoted in the conversation above is not mistaken for a live one; with fewer than two rules it is looked for
-# everywhere (a refusal to type is the safe error).
+# dialog is drawn or worded, update hh_pane_dialog_up and HH_DIALOG_FOOTER. The prompt box is a rule, "❯", a no-break space
+# and a dim placeholder (the placeholder comes back after C-u and /clear), a rule, and status rows. A pane is idle when it is
+# still, its last lines show an empty prompt, and no dialog is up (hh_pane_dialog_up, the one check). HH_DIALOG_TEXT is read
+# only on a screen with no prompt box: a dialog that replaced the box and has no cursor row.
 HH_DIALOG_TEXT=("Do you trust" "Yes, proceed" "Esc to cancel" "Do you want to" "Allow this" "Press Enter to continue" "Enter to confirm" "I trust this folder")
 # Claude Code's working line, above the prompt box while it works: a spinner glyph, a verb and an ellipsis, then the elapsed time
 # and a detail in parentheses: "✳ Effecting… (3s · thinking)", "✽ Processing… (5m 29s · ↓ 7.2k tokens)" (hours as "1h 2m 3s",
@@ -462,11 +461,66 @@ hh_pane_prompt_text() {  # a pane on stdin: what the prompt box holds, squashed 
     for my $i ($s .. $#l) { last if $i > $s && $l[$i] =~ /^\s*(?:\xe2\x94\x80){4,}/; my $t = $l[$i]; $t =~ s/^(?:\xe2\x94\x82| )*(?:>|\xe2\x9d\xaf)// if $i == $s; print $t }
   ' | hh_prompt_squash
 }
+# Where a dialog stands, on a cleaned pane. The prompt box, when there is one, and the status rows below it are dropped: its
+# first line starts at column 0 with the prompt mark and no option digit, so a dialog's own two rules are not taken for it.
+# Then blank lines, rules and right-aligned notices are dropped. What remains must end in a footer (two lines when it
+# wrapped), with a rule above it and a cursor row between them, and no conversation line (column 0) on the way up. So a
+# footer quoted in a reply is no dialog; a dialog drawn above an empty box is one.
+# Exit 0 a dialog (prints how many lines lead up to and include its footer); 2 numbered rows under a rule above the box
+# with a footer not known here: not typed into, not read; 3 a box and no dialog; 1 no box and no footer.
+HH_DIALOG_UP_PERL='use strict; use warnings; use utf8;
+binmode(STDIN, '\'':utf8'\''); binmode(STDOUT, '\'':utf8'\'');
+my ($footer) = @ARGV; utf8::decode($footer);
+my @l = map { my $s = $_; $s =~ s/\s+$//; $s } <STDIN>;
+my @rules = grep { $l[$_] =~ /^\s*─{4,}/ } 0 .. $#l;
+my $box = @rules >= 2 && ($l[$rules[-2] + 1] // "") =~ /^(?:│ ?)?[>❯](?!\s*\d\.)/;
+my $end = $box ? $rules[-2] - 1 : $#l;
+my $blank = sub { $_[0] eq "" || $_[0] =~ /^\s*[─▔]{4,}/ };
+$end-- while $end >= 0 && $blank->($l[$end]);
+my $mark = qr/^[⏺⎿✻✳✽✢✶]/;
+my $is = sub { $_[0] =~ /(?:$footer)/i && $_[0] !~ $mark && $_[0] !~ /^❯ (?!\s*\d\.)/ };   # nor the line the owner sent
+my $F = -1;
+# the last row; else, with a box below, the one above a single row that may be a notice (cut short, at any indentation);
+# else a wrapped footer
+if ($end >= 0 && $is->($l[$end])) { $F = $end }
+elsif ($box && $end > 0 && $l[$end] !~ $mark) {
+  my $i = $end - 1;
+  $i-- while $i >= 0 && $blank->($l[$i]);
+  $F = $i if $i >= 0 && $is->($l[$i]);
+}
+$F = $end if $F < 0 && $end > 0 && $l[$end] !~ $mark && $is->("$l[$end - 1] $l[$end]");
+if ($F >= 0) {
+  my $row = 0;
+  for (my $i = $F - 1; $i >= 0; $i--) {
+    if ($l[$i] =~ /^\s*[─▔]{4,}/) { if ($row) { print $F + 1, "\n"; exit 0 } next }
+    last if $l[$i] =~ $mark;
+    $row = 1 if $l[$i] =~ /^\s*(?:│ ?)?❯\s*\S/;
+  }
+  exit 2 if $row && $box;   # its top rule is not on the screen: not typed into, not read
+}
+exit 1 unless $box;
+my $num = 0;
+for (my $i = $end; $i >= 0; $i--) {
+  if ($l[$i] =~ /^\s*[─▔]{4,}/) { exit 2 if $num; next }
+  last if $l[$i] =~ $mark;
+  $num = 1 if $l[$i] =~ /^\s+❯\s*\d\.\s/;   # indented as a dialog draws its cursor row; an echoed "❯ 1." is not
+}
+exit 3;
+'
+hh_pane_dialog_up() {  # a cleaned pane on stdin: see HH_DIALOG_UP_PERL
+  perl -e "$HH_DIALOG_UP_PERL" -- "$HH_DIALOG_FOOTER"
+}
 hh_pane_idle_text() {  # a cleaned pane on stdin: 0 an empty prompt and no dialog, 1 no empty prompt, 3 a dialog is up
   local text region p
   text=$(hh_pane_clean)   # idempotent: callers may hand it a cleaned pane or a raw one
-  region=$(printf '%s\n' "$text" | hh_pane_box)
-  for p in "${HH_DIALOG_TEXT[@]}"; do case "$region" in *"$p"*) return 3 ;; esac; done
+  printf '%s\n' "$text" | hh_pane_dialog_up >/dev/null
+  case $? in
+    0) return 3 ;;
+    2) return 1 ;;
+    3) ;;
+    *) region=$(printf '%s\n' "$text" | hh_pane_box | tr '[:upper:]' '[:lower:]')
+       for p in "${HH_DIALOG_TEXT[@]}"; do case "$region" in *"$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]')"*) return 3 ;; esac; done ;;
+  esac
   printf '%s\n' "$text" | grep -v '^[[:space:]]*$' | tail -6 | grep -Eq '^(│| )*(>|❯)( |│)*$'
 }
 hh_pane_working_seconds() {  # a pane on stdin: the elapsed seconds on Claude Code's working line, or fails ("unknown": no such line)
@@ -1137,28 +1191,30 @@ hh_pane_arrived() {  # hh_pane_arrived <pane> <socket, or empty> <text>: 0 the b
 }
 
 # ---- reading a dialog (the hub shows it to the owner, who answers through hh-hub answer) ------------------------------
-# TIED TO THE CLAUDE CODE TERMINAL UI (captured from 2.1.291; tests/fixtures/dialogs/). A dialog replaces the prompt box: a
-# rule, its text, then options and a footer line ("Esc to cancel", "Enter to confirm", "Enter to select"). Permission and
-# AskUserQuestion dialogs number their options "1. Yes", and a digit selects and confirms; the folder-trust dialog does not:
-# its rows are moved to with the arrow keys and confirmed with Enter, the "❯" marking the row the cursor is on. The region is
-# found from the footer up to the topmost rule above it, stopping at what the conversation looks like (a tool line, the
-# user's echoed prompt); lines are right-trimmed, so a screen's padding never changes its fingerprint.
-HH_DIALOG_FOOTER='Esc to cancel|Enter to confirm|Enter to select|Press Enter to continue'
+# TIED TO THE CLAUDE CODE TERMINAL UI (captured from 2.1.291 and 2.1.356; tests/fixtures/dialogs/). A dialog is a rule, its
+# text, then options and a footer line, matched in either case; it replaces the prompt box or stands above it. Permission and
+# AskUserQuestion dialogs number their options "1. Yes": on a single choice a digit selects and confirms, on one page of
+# several it moves to the next, on a multi-select it only ticks a box. The folder-trust dialog has no digits: its rows are
+# moved to with the arrow keys and confirmed with Enter, the "❯" marking the row the cursor is on. The region is found from
+# the footer up to the topmost rule above it, stopping at what the conversation looks like (a tool line, the user's echoed
+# prompt); lines are right-trimmed, so a screen's padding never changes its fingerprint. "esc not now" ends a prompt no
+# capture exists of: it is seen as a dialog and nothing in it is read as an option.
+HH_DIALOG_FOOTER='Esc to cancel|Enter to confirm|Enter to select|Press Enter to continue|esc not now'
 # options the hub never offers: they need the owner's own text, or are keys rather than choices
-HH_DIALOG_NOT_OFFERED='^(Type something\.?|Chat about this)$'
+HH_DIALOG_NOT_OFFERED='^(\[[^]]*\] )?(Type something( else)?\.?|Chat about this)$'
 HH_DIALOG_PERL='use strict; use warnings; use utf8; use JSON::PP;
 binmode(STDIN, '\'':utf8'\''); binmode(STDOUT, '\'':utf8'\'');
 my ($footer_re, $not_offered_re) = @ARGV;
 my @l = map { my $s = $_; $s =~ s/\s+$//; $s } <STDIN>;
 my $last = $#l; $last-- while $last >= 0 && $l[$last] eq '\'''\'';
 my $F = -1;
-for my $i (reverse 0 .. $last) { if ($l[$i] =~ /(?:$footer_re)/) { $F = $i; last } }
+for my $i (reverse 0 .. $last) { if ($l[$i] =~ /(?:$footer_re)/i) { $F = $i; last } }
 $F = $last if $F < 0;
 exit 3 if $F < 0;
 my ($start, $seen_rule) = (-1, 0);
 for (my $i = $F - 1; $i >= 0; $i--) {
   my $s = $l[$i];
-  if ($s =~ /^\s*─{4,}/) { $start = $i; $seen_rule = 1; next }
+  if ($s =~ /^\s*[─▔]{4,}/) { $start = $i; $seen_rule = 1; next }
   last if $seen_rule && ($s =~ /^\s*(?:⏺|✻|✳|✽|⎿)/ || $s =~ /^❯ (?!\d\.\s)/);
 }
 $start = ($F - 12 > 0 ? $F - 12 : 0) if $start < 0;
@@ -1172,7 +1228,8 @@ for my $i (0 .. $#r) {
   push @$run, { n => $n + 0, label => $label, line => $i, cursor => ($cur ? 1 : 0) };
 }
 my ($kind, @opts, $cursor) = ('\''none'\'');
-if (@runs) {
+if ($l[$F] =~ /esc not now/i) {
+} elsif (@runs) {
   $kind = '\''numbered'\'';
   for my $o (@{ $runs[-1] }) {
     my @detail;
@@ -1185,7 +1242,7 @@ if (@runs) {
     $cursor = $o->{n} if $o->{cursor};
     push @opts, { n => $o->{n}, label => $o->{label}, detail => $detail,
       offered => ($o->{label} =~ /$not_offered_re/i ? JSON::PP::false : JSON::PP::true),
-      saves_rule => (("$o->{label} $detail" =~ /always allow|don'\''t ask again|switch to accept edits/i) ? JSON::PP::true : JSON::PP::false) };
+      saves_rule => (("$o->{label} $detail" =~ /always allow|don'\''t ask again|switch to accept edits|switch to auto mode/i) ? JSON::PP::true : JSON::PP::false) };
   }
 } else {
   my $ci = -1;
@@ -1202,14 +1259,17 @@ if (@runs) {
     }
   }
 }
-my $esc = ($l[$F] =~ /Esc to cancel/) ? JSON::PP::true : JSON::PP::false;
+my $esc = ($l[$F] =~ /Esc to cancel/i) ? JSON::PP::true : JSON::PP::false;
+my $multi = ($l[$F] =~ /space to toggle/i || grep { $_->{label} =~ /^\[.\] / } @opts) ? JSON::PP::true : JSON::PP::false;
 print JSON::PP->new->canonical->encode({ kind => $kind, text => join("\n", @r), options => \@opts,
-  cursor => (defined $cursor ? $cursor + 0 : undef), esc => $esc });
+  cursor => (defined $cursor ? $cursor + 0 : undef), esc => $esc, multi => $multi });
 '
 hh_dialog_parse() {  # a pane captured with -e on stdin: JSON {kind, text, options, cursor, esc, fingerprint}; 3 when no dialog is up
-  local text json fp
+  local text json fp n
   text=$(perl -pe 's/\e\][^\a\e]*(?:\a|\e\\)//g' | hh_pane_clean)
   printf '%s\n' "$text" | hh_pane_idle_text; [ $? -eq 3 ] || return 3
+  # a dialog above the prompt box is read down to its own footer, not to the last line of the screen
+  n=$(printf '%s\n' "$text" | hh_pane_dialog_up) && text=$(printf '%s\n' "$text" | head -n "$n")
   json=$(printf '%s\n' "$text" | perl -e "$HH_DIALOG_PERL" -- "$HH_DIALOG_FOOTER" "$HH_DIALOG_NOT_OFFERED") || return 3
   fp=$(printf '%s' "$json" | jq -r '.text' | shasum | cut -d' ' -f1)
   printf '%s' "$json" | jq -c --arg f "$fp" '. + {fingerprint:$f}'
