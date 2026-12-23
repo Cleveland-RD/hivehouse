@@ -1445,7 +1445,7 @@ away)
   rm -f "$root/$HH_HUB_DIR/away-mcp.json"   # an earlier version wrote one, and it may hold server secrets
   cdir=$(hh_claude_dir); cj=$(hh_claude_json)
   jq -nc --arg s "$(epoch_iso "$now")" --argjson u "$epoch" '{since:$s, until:$u}' > "$root/$HH_HUB_DIR/away.json"
-  sid=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .session_id)
+  sid=$(hh_hub_session "$root")
   case "$sid" in ''|*[!${HH_LOWER}${HH_UPPER}${HH_DIGITS}-]*) sid="" ;; esac
   echo "# Away until $(epoch_local "$epoch") (at most 7 days). Paste these lines in a terminal: hivehouse never runs sudo, and what runs as root is only this."
   echo "# This file is for $(/usr/bin/id -un) (uid $(/usr/bin/id -u)): one file for each user, so another user on this machine is not away. The uid is written into the lines, so an administrator can paste these lines from another account."
@@ -1502,7 +1502,7 @@ away-args)
   hh_delegate_mine || hh_die 4 "no away start: the owner's delegate file is not valid (${HH_DELEGATE_WHY:-it is absent}); hh-hub away prints how to make it"
   [ "$HH_DG_HUB" = "$root" ] || hh_die 4 "no away start: the delegate file names another hub ($HH_DG_HUB), not $root"
   hubn=$(hub_chosen_name "$root") || exit $?
-  sid=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .session_id)
+  sid=$(hh_hub_session "$root")
   case "$sid" in ''|*[!${HH_LOWER}${HH_UPPER}${HH_DIGITS}-]*) sid="" ;; esac
   hh_away_hub_items "$root" "$hubn" "$HH_DG_MCP" "$sid" "$PLUGIN" ;;
 
@@ -1512,7 +1512,7 @@ back)
   hh_is_typed_path "$root" || hh_die 4 "the hub's folder is not a path hivehouse will print into a command: $root"
   file=$(hh_delegate_path) || hh_die 4 "this user's id cannot be read, so there is no delegate file to name"
   hh_is_typed_path "$file" || hh_die 4 "the delegate file's path is not one hivehouse will print into a command: $file"
-  sid=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .session_id)
+  sid=$(hh_hub_session "$root")
   case "$sid" in ''|*[!${HH_LOWER}${HH_UPPER}${HH_DIGITS}-]*) sid="" ;; esac
   echo "# Away ends when this file is gone. Paste the line in a terminal:"
   printf 'sudo rm -f -- %q\n' "$file"
