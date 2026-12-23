@@ -614,8 +614,12 @@ test('a slow hh-hub keeps the last reading and is said in plain words', async ($
     await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
     await clock.settle()
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const at = (await ui.find({ type: 'Text', text: /^\d\d:\d\d$/ }))?.text
+    expect(at).toBeDefined()
     SLOW.on = true
-    await clock.advance(20_000)
+    await clock.advance(60_000)
+    // the kept reading keeps its own time, so it does not look fresh
+    expect((await ui.find({ type: 'Text', text: /^\d\d:\d\d$/ }))?.text).toBe(at)
     expect(await ui.find({ type: 'Text', text: /hh-hub was slow to answer/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /aborted|30000ms/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'APP' })).toBeDefined()
@@ -633,6 +637,8 @@ test('while away, and until seen, a project counts what was done since the owner
   const was = AWAY.since
   // done before midnight of the evening the owner left: no longer today by the calendar
   TASKS.push({ id: 'app-9', project: 'app', asked: '2026-10-03T11:00:00Z', state: 'done', updated: '2026-10-03T23:00:00Z', last_note: null, needs_owner: false })
+  // done before the owner left: never counted
+  TASKS.push({ id: 'app-8', project: 'app', asked: '2026-10-03T09:00:00Z', state: 'done', updated: '2026-10-03T10:00:00Z', last_note: null, needs_owner: false })
   AWAY.on = true
   AWAY.since = '2026-10-03T18:00:00Z'
   try {
@@ -650,7 +656,7 @@ test('while away, and until seen, a project counts what was done since the owner
     expect(await ui.find({ type: 'Text', text: /done since you left/ })).toBeUndefined()
     await ui.unmount()
   } finally {
-    TASKS.pop()
+    TASKS.splice(-2)
     AWAY.on = false
     AWAY.ended = false
     AWAY.since = was
@@ -662,8 +668,8 @@ test('a list of projects that cannot be read still refuses, and claims nothing a
   NO_PROJECTS.on = true
   try {
     const deny = (await $.tool.call({ tool: 'Write', tool_use_id: 't', file_path: `${ROOT}/notes.txt`, content: 'x' } as never)).deny
-    expect(deny).toBeDefined()
-    expect(deny).not.toContain('no project')
+    // the answer for a project's path, not the one for a path in no project
+    expect(deny).toContain('the hub never changes a project')
   } finally {
     NO_PROJECTS.on = false
   }
@@ -688,5 +694,29 @@ test('a slow first reading is said, and any other failure stays the error it is'
   } finally {
     SLOW.on = false
     SLOW.broken = false
+  }
+})
+
+test('an ended away with nothing decided can still be marked seen', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.env(on, { HOME: '/home' })
+  world(on, [])
+  const was = AWAY.since
+  TASKS.push({ id: 'app-9', project: 'app', asked: '2026-10-05T11:00:00Z', state: 'done', updated: '2026-10-05T11:50:00Z', last_note: null, needs_owner: false })
+  AWAY.since = '2026-10-05T11:40:00Z' // after every decision the ledger holds
+  AWAY.ended = true
+  try {
+    await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+    await clock.settle()
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /1 done since you left/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /DECIDED/ })).toBeUndefined()
+    await ui.press({ key: 'seen-away' })
+    expect(await ui.find({ type: 'Text', text: /done since you left/ })).toBeUndefined()
+    await ui.unmount()
+  } finally {
+    TASKS.pop()
+    AWAY.since = was
+    AWAY.ended = false
   }
 })

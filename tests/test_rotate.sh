@@ -38,10 +38,12 @@ assert_contains "...and the pickup line followed" "$(screen retry)" "GOT: You ar
 # only on idle: a busy pane and a dialog are never typed into
 hh_tmux set-environment -g HH_FAKE_CLAUDE busy; spawn busy; hh_tmux set-environment -g -u HH_FAKE_CLAUDE
 n=$(log | wc -l | tr -d ' ')
-hh-rotate busy --still 2 --max 5 --settle 1 >/dev/null 2>&1; assert_status "a pane that never goes idle exits 1" $? 1
+why=$(hh-rotate busy --still 2 --max 5 --settle 1 2>&1 >/dev/null); assert_status "a pane that never goes idle exits 1" $? 1
+assert_contains "...saying what the last look showed" "$why" "last look: no empty prompt"
 assert_not() { case "$2" in *"$3"*) bad "$1" ;; *) ok "$1" ;; esac; }
 assert_not "nothing was sent to the busy pane" "$(screen busy)" "/clear"
 assert_contains "the refusal is logged" "$(log | tail -1)" "not-idle busy"
+assert_contains "...with the reason, which is all a detached rotation leaves" "$(log | tail -1)" "last look: no empty prompt"
 hh_tmux set-environment -g HH_FAKE_CLAUDE dialog; spawn dlg; hh_tmux set-environment -g -u HH_FAKE_CLAUDE
 hh-rotate dlg --still 2 --max 5 --settle 1 >/dev/null 2>&1; assert_status "a dialog exits 5" $? 5
 assert_not "nothing was typed into the dialog" "$(screen dlg)" "/clear"

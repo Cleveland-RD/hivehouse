@@ -59,6 +59,7 @@ pane=$(new_pane busy); wait_idle "$pane" 2 5; assert_status "a busy pane is not 
 # tmux answers for a pane that does not exist (3.7b: exit 0, an empty id), and such a pane is not waited for
 t0=$(date +%s); wait_idle %999 2 30; rc=$?; took=$(( $(date +%s) - t0 ))
 assert_status "a pane that is not there is not idle" "$rc" 1
+[ "$took" -lt 5 ] && ok "...and is told at once (${took}s of 30)" || bad "a pane that is not there was waited for: ${took}s of 30"
 assert_contains "...and why is kept: it is gone" "${HH_IDLE_WHY:-}" "the pane is gone"
 # why it never went idle, for the message that says so: what the last look showed
 pane=$(new_pane ticking); wait_idle "$pane" 2 5; assert_contains "why: the screen kept changing" "${HH_IDLE_WHY:-}" "the screen kept changing"
@@ -75,10 +76,12 @@ pane=$(drawn "$r" $'❯\xc2\xa0\033[2mTry "x"\033[0m' "$r" 1 2 3 4 5 6); wait_id
 assert_contains "...which is no empty prompt found" "${HH_IDLE_WHY:-}" "no empty prompt"
 case "${HH_IDLE_WHY:-}" in *unsent*) bad "...an empty box is called unsent text" ;; *) ok "...and no unsent text: the box is empty" ;; esac
 pane=$(new_pane busy); wait_idle "$pane" 2 5; assert_contains "why: busy with no prompt is no empty prompt" "${HH_IDLE_WHY:-}" "no empty prompt"
+# a menu with an unknown footer above an empty box: not idle, and the box holds nothing of anyone's
+pane=$(drawn '⏺ done' "$r" '  Pick' '  ❯ Yes' '    No' '  press y' "$r" $'❯\xc2\xa0' "$r" 'footer'); wait_idle "$pane" 2 5
+assert_contains "why: an empty box under a menu it does not know is no empty prompt" "${HH_IDLE_WHY:-}" "no empty prompt"
 # every script that says a pane never went idle says why
 assert_eq "each never-went-idle message carries the reason" "$(grep -h 'never went idle.*within' "$HH_REPO_ROOT"/bin/* | grep -v '^#' | grep -vc 'hh_idle_why')" "0"
 pane=$(new_pane idle); wait_idle "$pane" 2 20; assert_eq "an idle pane leaves no reason" "${HH_IDLE_WHY:-}" ""
-[ "$took" -lt 5 ] && ok "...and is told at once (${took}s of 30)" || bad "a pane that is not there was waited for: ${took}s of 30"
 # a greyed prompt suggestion, as captured: the prompt is empty
 printf '%s\n' '──────── r ────────' $'\033[39m❯\xc2\xa0\033[2mRun the tests again\033[0m' '──────── r ────────' 'footer' | hh_pane_idle_text; assert_status "a greyed suggestion on the prompt reads idle" $? 0
 # bash 3.2's letter ranges follow the locale: under en_US.UTF-8 `[a-z]` takes é, ß and capitals. Each check runs under both.

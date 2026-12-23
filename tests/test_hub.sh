@@ -325,6 +325,13 @@ hub continue ru --still 2 --max-wait 15 >/dev/null 2>"$T_TMP/r.err"; assert_stat
 assert_eq "...the line is typed once" "$(rscreen | grep -c "GOT: /$T_PLUGIN:overnight Task $r2")" "1"
 assert_eq "...and logged" "$(hub tasks --json | jq -r --arg i "$r2" '.[] | select(.id==$i) | .state')" "overnight"
 hub continue ru >/dev/null 2>&1; assert_status "...nothing left to continue" $? 2
+# a run that never gets an idle pane says what it saw, and never the text it saw
+rw=$(idof "$(hub task ru --text "Waits")"); ru_pane typebox; sleep 1
+tmux -S "$SB" send-keys -t "$RUPANE" -l 'half a thought'
+hub run ru overnight "$rw" --still 2 --max-wait 6 >/dev/null 2>"$T_TMP/w.err"; assert_status "run: unsent text in the prompt" $? 1
+assert_contains "...it never went idle" "$(cat "$T_TMP/w.err")" "never went idle"
+assert_contains "...and why" "$(cat "$T_TMP/w.err")" "unsent text in its prompt"
+case "$(cat "$T_TMP/w.err")" in *"half a thought"*) bad "...the owner's text is quoted" ;; *) ok "...the text is not quoted" ;; esac
 # two runs at once: the second is refused while the first is still sending, so the line is typed once
 r3=$(idof "$(hub task ru --text "Third")"); ru_pane idle
 ( cd "$H" && hh-hub run ru overnight "$r3" --still 6 --max-wait 30 >"$T_TMP/run3.out" 2>&1; echo "rc=$?" >> "$T_TMP/run3.out" ) &
