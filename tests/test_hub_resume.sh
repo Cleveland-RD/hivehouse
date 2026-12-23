@@ -95,6 +95,10 @@ jq -nc --argjson p "$CLEARED_PID" '{pid:$p, sessionId:"s3", name:"hub"}' > "$CLA
 jq '.session_id = "s1"' "$HJ" > "$HJ.n" && mv "$HJ.n" "$HJ"
 assert_contains "...the live session's record wins over an id hub.json kept, were the hook not to run" "$(hub back 2>&1)" "--resume s3"
 jq '.session_id = "s3"' "$HJ" > "$HJ.n" && mv "$HJ.n" "$HJ"
+# the pid alone proves nothing: after a restart another process can hold it, and its conversation is not the hub's
+cp "$HJ" "$HJ.kept"; jq '.claude_started = "Thu Jan  1 00:00:00 1970" | .session_id = "s1"' "$HJ.kept" > "$HJ"
+assert_contains "a process with the recorded pid and another start time is not asked: hub.json's id" "$(hub back 2>&1)" "--resume s1"
+cp "$HJ.kept" "$HJ"
 rm -f "$CLAUDE_CONFIG_DIR/sessions/$CLEARED_PID.json"
 assert_eq "...one reading for the three lines that name it (away, away-args, back)" "$(grep -c 'sid=$(hh_hub_session "$root")' "$HH_REPO_ROOT/bin/hh-hub")" "3"
 claude_in 2 s2 clear; gone "$CUR2"

@@ -178,13 +178,14 @@ case "$out" in *HH_AWAY_BYPASS=1*|*bypassPermissions*|*"-e HH_AWAY"*) bad "the r
 assert_contains "...which resumes the hub, the away variables unset for it" "$out" "env -u HH_AWAY_BYPASS -u HH_AWAY_HUB -u HH_AWAY_MCP_ALLOW claude --resume sess-hub-1"
 assert_contains "...and the lines are for a terminal outside tmux" "$out" "outside tmux"
 # the live session's own record wins over the id hub.json kept: all three print the conversation that is running now
-hpid=$(jq -r .claude_pid "$P/hub.json"); rec="$CLAUDE_CONFIG_DIR/sessions/$hpid.json"; mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
-[ ! -e "$rec" ] || cp "$rec" "$rec.kept"
+( exec -a claude sleep 300 ) >/dev/null 2>&1 & hpid=$!; disown "$hpid"; t_track "$hpid"; sleep 0.3
+cp "$P/hub.json" "$T_TMP/hub.kept"; rec="$CLAUDE_CONFIG_DIR/sessions/$hpid.json"; mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+jq --arg p "$hpid" --arg s "$(hh_lstart "$hpid")" '.claude_pid = $p | .claude_started = $s' "$T_TMP/hub.kept" > "$P/hub.json"
 jq -nc --argjson p "$hpid" '{pid:$p, sessionId:"sess-live", name:"hub"}' > "$rec"
 assert_contains "back resumes the live session" "$(hub back)" "--resume sess-live"
 assert_contains "...and so does away" "$(hub away --until +1h)" "--resume sess-live"
 mkdel; assert_contains "...and away-args" "$(dhub away-args)" "arg sess-live"
-rm -f "$rec"; [ ! -e "$rec.kept" ] || mv "$rec.kept" "$rec"
+rm -f "$rec"; cp "$T_TMP/hub.kept" "$P/hub.json"; kill "$hpid" 2>/dev/null
 # a scratch base: away and back print the line that removes the user's own delegate file
 OB="$T_TMP/oldbase"; mkdir -p "$OB"
 OBIN=$(t_base_bin oldbin "$OB") || bad "t_base_bin"

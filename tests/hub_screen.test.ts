@@ -720,3 +720,26 @@ test('an ended away with nothing decided can still be marked seen', async ($, on
     AWAY.ended = false
   }
 })
+
+test('an ended away with nothing to mark seen leaves the count of today', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.env(on, { HOME: '/home' })
+  world(on, [])
+  const was = AWAY.since
+  // finished today, before the owner left
+  TASKS.push({ id: 'app-9', project: 'app', asked: '2026-10-05T11:00:00Z', state: 'done', updated: '2026-10-05T11:35:00Z', last_note: null, needs_owner: false })
+  AWAY.since = '2026-10-05T11:40:00Z'
+  AWAY.ended = true
+  try {
+    await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+    await clock.settle()
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /1 done today/ })).toBeDefined()
+    expect(await ui.find({ key: 'seen-away' })).toBeUndefined()
+    await ui.unmount()
+  } finally {
+    TASKS.pop()
+    AWAY.since = was
+    AWAY.ended = false
+  }
+})
