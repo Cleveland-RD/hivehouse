@@ -63,9 +63,10 @@ hh_option_value() {  # hh_option_value <key> [<value the skill passed>]: the pas
   hh_option_default "$k"
 }
 # Remote Control names (option remote_control, off by default): a Claude hivehouse starts, or prints a line to start, is then given
-# --remote-control <its own name>. The name is never left out: the flag's value is optional, and it would take the next word for one.
+# --remote-control=<its own name>, joined: the flag's value is optional, so as a word of its own a name that starts with '-' would be
+# read by claude as a flag, and a name left out would let the next word become the name.
 hh_remote_control_on() { [ "$(hh_option_value remote_control 2>/dev/null)" = true ]; }
-hh_remote_control_items() { ! hh_remote_control_on || printf 'arg --remote-control\narg %s\n' "$1"; }   # hh_remote_control_items <name>: as hh_away_hub_items prints them
+hh_remote_control_items() { ! hh_remote_control_on || printf 'arg --remote-control=%s\n' "$1"; }   # hh_remote_control_items <name>: as hh_away_hub_items prints them
 hh_die()  { echo "$HH_PREFIX: $2" >&2; exit "$1"; }
 # A session hivehouse launched in bypass while the owner is away carries HH_AWAY_BYPASS=1. Whatever leaves the machine or ends the
 # run for good is refused to it. This is a second layer: a Bash command can unset the variable for itself, so hh-away-hook is the guard.
