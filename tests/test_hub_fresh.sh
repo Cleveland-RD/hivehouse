@@ -65,6 +65,7 @@ assert_contains "...and where those messages are" "$out" "$(tr_of s1)"
 for w in "tell the owner" "read that session's last messages" "act on nothing old"; do assert_contains "...and what to do: $w" "$out" "$w"; done
 lacks "...never the words themselves" "$(cat "$T_TMP/self.err" "$T_TMP/self.out")" "owner words one"
 assert_eq "...one line" "$(said | grep -c .)" "1"
+case "$out" in *"act on nothing old") ok "...ending with what to do" ;; *) bad "...ending with what to do: [$out]" ;; esac
 assert_eq "...and stdout stays the name alone" "$(cat "$T_TMP/self.out")" "hub"
 written $AT10; after_clear
 assert_eq "a message in the same second as the handoff: not older, nothing said" "$(said)" ""
@@ -89,6 +90,10 @@ assert_contains "...and another session's" "$(said)" "$NOON"
 assert_contains "a queued message with no origin is the owner's" "$(said)" "$NOON"
 { typed $TEN one; others $NOON; cmd $NOON clear "" | jq -c 'del(.origin)'; } > "$(tr_of s1)"; after_clear
 assert_eq "task notes, tool results, command notes and the session's own words are nobody's message" "$(said)" ""
+
+# the case the check is for: the handoff is saved, then a lead writes, then the /clear
+typed $TEN one > "$(tr_of s1)"; written $AT11; peer $NOON "after the save" >> "$(tr_of s1)"; after_clear
+assert_contains "saved, then another session's message, then the clear: stale" "$(said)" "handoff: STALE: "
 
 # ---- the hub's own start is nobody's message ----
 PICK=$(HH_PROJECT="$H" hub_pickup_line "$H" hub)
