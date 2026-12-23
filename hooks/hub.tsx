@@ -604,6 +604,9 @@ export const register: Register = (on, options) => {
     const awaySince = v.away?.since ?? v.lastAway?.since ?? ''
     const seen = (await read($, seenAway)) ?? ''
     const showDecided = Boolean(v.away) || (Boolean(v.lastAway) && awaySince !== seen)
+    const leftAt = showDecided ? Date.parse(awaySince) : NaN
+    // an ended away that decided nothing still has its counts to be marked seen
+    const doneUnseen = !v.away && !Number.isNaN(leftAt) && v.tasks.some(t => t.state === 'done' && Date.parse(t.updated) >= leftAt)
     const decided = (v.tasks ?? [])
       .flatMap(t => (t.decisions ?? []).map(d => ({ id: t.id, ...d })))
       .filter(d => !awaySince || d.at >= awaySince)
@@ -629,7 +632,8 @@ export const register: Register = (on, options) => {
       const away = agents.filter(a => a.state !== 'running')
       // what Resume brings back: the orchestrator, and each agent hh-spawn --respawn takes (one proven stopped)
       const back = 1 + agents.filter(a => a.state === 'stopped').length
-      const doneToday = v.tasks.filter(t => t.project === p.name && t.state === 'done' && sameDay(t.updated, now)).length
+      // done today; while the owner is away, and until they press Seen, done since they left
+      const done = v.tasks.filter(t => t.project === p.name && t.state === 'done' && (Number.isNaN(leftAt) ? sameDay(t.updated, now) : Date.parse(t.updated) >= leftAt)).length
       // a task the hub sent into an overnight run or a cleanup stays open and waits on nobody: say it is running
       const inState = (s: string) => v.tasks.filter(t => t.project === p.name && t.state === s).length
       const nightly = inState('overnight')
@@ -675,7 +679,7 @@ export const register: Register = (on, options) => {
           )}
           {row(
             'tasks',
-            <Text color="white">{`${p.open_tasks ?? 0} open${nightly > 0 ? ` · ${nightly} overnight run${nightly === 1 ? '' : 's'}` : ''}${cleaning > 0 ? ` · ${cleaning} cleanup` : ''}${doneToday > 0 ? ` · ${doneToday} done today` : ''}`}</Text>,
+            <Text color="white">{`${p.open_tasks ?? 0} open${nightly > 0 ? ` · ${nightly} overnight run${nightly === 1 ? '' : 's'}` : ''}${cleaning > 0 ? ` · ${cleaning} cleanup` : ''}${done > 0 ? ` · ${done} done ${Number.isNaN(leftAt) ? 'today' : 'since you left'}` : ''}`}</Text>,
           )}
           {row(
             'folders',
@@ -750,11 +754,11 @@ export const register: Register = (on, options) => {
             ))}
           </Box>
         ) : null}
-        {showDecided && decided.length > 0 ? (
+        {showDecided && (decided.length > 0 || doneUnseen) ? (
           <Box flexDirection="column" marginTop={1}>
             <Box flexDirection="row" justifyContent="space-between">
               <Text bold color="cyan">
-                DECIDED WHILE YOU WERE AWAY
+                {decided.length > 0 ? 'DECIDED WHILE YOU WERE AWAY' : 'WHILE YOU WERE AWAY'}
               </Text>
               {v.away ? null : (
                 <Button key="seen-away" plain onPress={() => void update($, seenAway, () => awaySince)}>
