@@ -1216,7 +1216,8 @@ hh_is_branch_name() {  # hh_is_branch_name <name>: 0 when it is one
 
 # A new branch (hh-spawn, hh-remote-sync start-agent) matches the branch_pattern option, a bash extended regular expression taken as
 # written, in the C locale; an empty value is plugin.json's default. A pattern bash cannot read is refused, never read as matching.
-# --base and the branch an agent already has (--respawn) are not checked: existing branches are not renamed.
+# --base and the branch an agent already has (--respawn, or a new agent on a work tree that is there) are not checked: existing branches are
+# not renamed. The exception is a remote start-agent, which cannot see the host's work tree before it calls and so always checks.
 hh_check_new_branch() {  # hh_check_new_branch <branch>: exits 4 unless it matches
   local pat rc
   pat=$(hh_option_value branch_pattern) && [ -n "$pat" ] || hh_die 4 "cannot read the branch_pattern option"
