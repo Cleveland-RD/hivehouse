@@ -60,9 +60,13 @@ questions and options). Write `HH-CLARIFY:` before the questions. Every option m
 a rule the owner has already fixed. Nobody is there to answer after this step, so an assumption made here is a
 decision made for the owner: ask instead.
 
+Branch names are one of these: when agents will get work trees, the project has no naming standard and the
+branch_prefix option (`${user_config.branch_prefix}`) is empty, ask for the prefix here.
+
 ## 2. Write the queue
 
-Write `.hivehouse/overnight-queue.md`: each item with its done condition; each paid step with its price; what may be
+Write `.hivehouse/overnight-queue.md`: each item with its done condition; each branch name a work tree will be made
+with (the project's standard, else `<branch_prefix>/<short-description>`); each paid step with its price; what may be
 pushed, naming what CI runs on that push (deploys, migrations), since a push that deploys is an outward step; and the
 morning-report template from `${CLAUDE_SKILL_DIR}/morning-report.md`. Show it to the owner and take their OK.
 
@@ -98,16 +102,15 @@ Over ssh, with `hh-remote-sync`, in this order, each on its own call:
   are compared by key hash and never printed;
 - `start-agent`: how an agent starts there (step 5). First send the agent's `role.md` and `RULES.md` to
   `<root>/.hivehouse/team/<agent>/` with `files`, then `hh-remote-sync start-agent <host> <root> <agent> --model … --effort …
-  --mode <resolved>` (add `--worktree <abs> --branch <b> --base <b>` for a worktree; `<b>` for `--branch` follows the project's own standard,
-  else `<branch_prefix>/<short-description>`, with `${user_config.branch_prefix}` as branch_prefix; when that is empty, take each branch's name
-  from the plan the owner approved, and ask for the prefix while planning, never during the night). It runs the remote's own `hh-spawn`, in
+  --mode <resolved>` (add `--worktree <abs> --branch <b> --base <b>` for a worktree, the branch's name from the approved queue). It runs the remote's own `hh-spawn`, in
   the resolved mode and never in bypass, and asks permission each time.
 
 Start the dev servers there and health-check them before the team starts.
 
 ## 5. Start the team and the heartbeat
 
-Spawn as the start skill's step 6 (on a remote host, start each agent with `hh-remote-sync start-agent`, step 4, not `hh-spawn`), with the models and efforts from `${user_config.model_builder}` /
+Spawn as the start skill's step 6 (on a remote host, start each agent with `hh-remote-sync start-agent`, step 4, not `hh-spawn`). Branch names come from the approved queue, never from a question (the
+start skill's step 6 asks for an empty prefix: not at night). Use the models and efforts from `${user_config.model_builder}` /
 `${user_config.effort_builder}` and `${user_config.model_reviewer}` / `${user_config.effort_reviewer}`. Write `HH-PLAN:`
 and show the team and the queue's order; wait for the owner's OK.
 
