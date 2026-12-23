@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The orchestrator's last act when the owner says close: end its own session. Returns at once; a detached copy types /exit into its pane
+# The orchestrator's last act when the owner says close: end its own session. Returns at once; a background copy types /exit into its pane
 # once. Refused while an agent of the team runs, a hub task of the project is open, a rotation is pending or the handoff was not saved
 # in this session. The hub's form is hh-hub close <project>. Neither is pre-approved.
 # hh-self-close <orchestrator agent> [--still s] [--max s]
@@ -10,7 +10,6 @@ set -u
 . "$(dirname "$0")/hh-close.sh"
 HH_BIN=$(cd "$(dirname "$0")" && pwd -P)
 USAGE="usage: hh-self-close <orchestrator agent> [--still s] [--max s]"
-if [ "${1:-}" = --detached ]; then shift; hh_close_run "$@"; exit; fi
 name=""; still=15; max=900
 while [ $# -gt 0 ]; do
   case "$1" in

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Closing an orchestrator's session, sourced by hh-self-close (the orchestrator, its last act) and hh-hub close (the hub): what refuses a
-# close, asked before the call returns and again after the wait, and the detached copy that types /exit once. It needs hh-lib.sh.
+# close, asked before the call returns and again after the wait, and the background copy that types /exit once. It needs hh-lib.sh.
 
 hh_close_no() { HH_CLOSE_WHY="$2"; return "$1"; }   # hh_close_no <status> <why>
 
@@ -116,7 +116,7 @@ hh_close_check() {
       esac
     done 4<<< "$members"
     for l in "$r/$HH_STATE_DIR"/team/*/rotate.lock; do
-      [ -d "$l" ] && ! hh_lock_stale "$l" && [ "$(hh_json_get "$l/holder.json" .pid)" != "$$" ] || continue
+      [ -d "$l" ] && ! hh_lock_stale "$l" && [ "$(hh_json_get "$l/holder.json" .pid)" != "${HH_CLOSE_ME:-$$}" ] || continue
       a=${l%/rotate.lock}; hh_close_no 4 "a rotation of ${a##*/} is pending"; return
     done
   done 3< <(hh_team_roots "$home")
@@ -126,7 +126,7 @@ hh_close_check() {
   if [ -n "${3:-}" ]; then HH_CLOSE_UNCHECKED=0; hh_close_tasks "$3" "$4"; else hh_close_hub_tasks "$root" "$name"; fi
 }
 
-# hh_close_start <team root> <name> <still s> <max s> [<hub root> <project name>]: refuses (exiting) or starts the detached copy and
+# hh_close_start <team root> <name> <still s> <max s> [<hub root> <project name>]: refuses (exiting) or starts the background copy and
 # returns. The orchestrator's rotate.lock is the close's too, so that neither runs beside the other; it is handed to that copy.
 hh_close_start() {
   local root="$1" name="$2" still="$3" max="$4" lock rc
@@ -137,23 +137,27 @@ hh_close_start() {
   hh_close_check "$root" "$name" "${5:-}" "${6:-}"; rc=$?
   [ "$rc" -eq 0 ] || { hh_lock_release "$lock" $$; hh_die "$rc" "$HH_CLOSE_WHY; nothing was typed"; }
   [ "$HH_CLOSE_UNCHECKED" = 0 ] || echo "$HH_PREFIX: no hub lists this project, so no hub task was checked"
-  HH_PROJECT="$root" nohup "$HH_BIN/hh-self-close" --detached "$root" "$name" "$still" "$max" "${5:-}" "${6:-}" </dev/null >>"$root/$HH_STATE_DIR/close.out" 2>&1 &
+  # the copy that waits and types is a background part of this checked call: it has no command line of its own, so nothing else can start it,
+  # and it outlives the call and the Claude that made it
+  ( trap - EXIT; trap '' HUP; export HH_PROJECT="$root"
+    hh_close_run "$root" "$name" "$still" "$max" "${5:-}" "${6:-}" ) </dev/null >>"$root/$HH_STATE_DIR/close.out" 2>&1 &
   hh_lock_hand "$lock" $!
   echo "$HH_PREFIX: closing $name: /exit is typed once its prompt is idle and empty; how it ended is in $root/$HH_STATE_DIR/close.log"
 }
 
-# The detached copy: wait for an idle, empty prompt, ask everything again, type /exit once, press Enter only when the prompt holds exactly
+# The background copy: wait for an idle, empty prompt, ask everything again, type /exit once, press Enter only when the prompt holds exactly
 # that, and see the recorded process end. After the Enter the pane is the owner's shell or gone, so nothing is ever typed again.
 hh_close_run() {  # hh_close_run <team root> <name> <still s> <max s> [<hub root> <project name>]
   local root="$1" name="$2" still="$3" max="$4" record sock pane cpid cstarted seen rc i
   lock="$root/$HH_STATE_DIR/team/$name/rotate.lock"   # not local: the EXIT trap reads it
-  # only the copy hh_close_start handed the lock to goes on: run by anybody else this asks no caller check, so it types nothing
+  # this part's own process id ($$ is the parent's in a background part, and bash 3.2 has no BASHPID): the lock is handed to it
+  HH_CLOSE_ME=$(exec sh -c 'echo $PPID')   # not local: the EXIT trap reads it
   i=0
-  until [ "$(hh_json_get "$lock/holder.json" .pid)" = "$$" ]; do
-    [ "$i" -lt 25 ] || hh_die 4 "--detached is the close's own copy, started by hh-self-close or hh-hub close: nothing was typed"
+  until [ "$(hh_json_get "$lock/holder.json" .pid)" = "$HH_CLOSE_ME" ]; do
+    [ "$i" -lt 25 ] || hh_die 4 "the close's lock was not handed over: nothing was typed"
     sleep 0.2; i=$((i + 1))
   done
-  trap 'hh_lock_release "$lock" $$' EXIT
+  trap 'hh_lock_release "$lock" "$HH_CLOSE_ME"' EXIT
   note() { printf '%s %s\n' "$(hh_now)" "$*" >> "$root/$HH_STATE_DIR/close.log"; }
   failed() { note "FAILED $name $1"; exit 1; }
   record=$(hh_close_record "$root" "$name")
