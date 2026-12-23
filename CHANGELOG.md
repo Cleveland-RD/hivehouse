@@ -43,6 +43,7 @@
 - **Review findings carry a kind.** Every REQUIRED and SHOULD in `roles/reviewer.md` and `skills/bubble-review/SKILL.md` now names the mistake in a few words, the same words each time it recurs, so the orchestrator can count repeats (the guard loop, below). The orchestrator lists the kinds already in `.hivehouse/guards.md` in each review request, and the reviewer reuses those words.
 - **A comment that defends a workaround is a SHOULD.** Category 9 of the bubble review and the reviewer role flag a comment such as "hack for now" or "keep this timer because" (kind `workaround comment`). Comments that explain an invariant are untouched.
 - **A mistake seen twice becomes a guard.** The start skill (section 7) has the orchestrator keep `.hivehouse/guards.md`, a private ledger with one row per mistake kind (the reviewer's kind, above): the dates and where each was seen, and the guard that now covers it. The second sighting, or the owner saying "again", opens a guard task: a type or API change, else a rule in the project's linter, else a small test that reads the files, failing on the real past mistake first and running in the project's gate. `rules/RULES.md` states the rule.
+- **Known gaps.** With a light theme (measured: `light` and `light-ansi`) hivehouse does not work yet: a new agent does not get its first line. With a dark theme (measured: `dark` and `dark-ansi`) it does. Not new in this version.
 
 ## 0.5.9
 

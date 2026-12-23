@@ -53,9 +53,10 @@ The idle check reads the Claude Code terminal UI (the prompt box and the dialog 
 looks for is in one place, `hh_pane_dialog_up`, `HH_DIALOG_FOOTER` and `hh_pane_idle_text` in `bin/hh-lib.sh`; update it there when a release
 changes the screen.
 
-hivehouse needs a dark theme for now (`dark` or `dark-ansi`). In a light theme the hint in a fresh prompt is coloured, not
-dim, so the prompt is read as not idle: a new agent does not get its first line, and a refresh, a close or `hh-hub type`
-may give up without typing. A theme can be set for one project in its `.claude/settings.local.json` (`{"theme":"dark"}`).
+hivehouse needs a dark theme for now (`dark` or `dark-ansi`). In a light theme (measured: `light` and `light-ansi`) the
+hint in a fresh prompt is coloured, not dim, so the prompt is read as not idle: a new agent does not get its first line,
+and a refresh, a close or `hh-hub type` may give up without typing. A theme can be set for one project in its
+`.claude/settings.local.json` (`{"theme":"dark"}`).
 
 `hh-*` executables are on the PATH only inside Claude sessions where the plugin is enabled. To run one by hand, call it
 by its install path (`claude plugin list --json` shows it), for example `<installPath>/bin/hh-slot status`.
