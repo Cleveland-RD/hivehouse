@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A reply that ends in a quoted dialog is read as idle again.** It was taken for a waiting dialog, or for no empty prompt, so nothing was typed into that pane. With a prompt box on screen, only a rule at the left edge is a dialog's top; a shape that cannot be told apart stays "not idle".
 - **Five working rules.** Tests of a change run once and the full suite once at the end; only what the ticket asks is done and the rest listed; an agent agrees only after its own check; a reviewer's PASS also says what the check could not see; a paid run is asked for with its worst-case price and what stops it there.
 - **`/hivehouse:tidy`.** Lists stale notes and plans, rulings a newer one replaced and handoffs over their cap (START HERE 12288 bytes, the file 65536), and what a session reads at its start against 80000 tokens (an estimate). It changes only after the owner's yes, moves what is outdated to `.hivehouse/archive/<date>/`, deletes nothing and only lists files git tracks. `hh-tidy` does the measuring and changes nothing.
 - **One way to name branches, and an optional check.** The team's rules now say: the project's own standard, else `<name>/<short-description>`. New options `branch_prefix` and `branch_pattern`, off by default. When `branch_pattern` is set, `hh-spawn` and a remote `start-agent` refuse a new `--branch` that does not match it, before any work tree exists. Branches that exist are not renamed and `--respawn` works as before; a remote `start-agent` checks an old name too, so the pattern has to allow it.

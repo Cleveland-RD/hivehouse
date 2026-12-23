@@ -469,6 +469,10 @@ hh_pane_prompt_text() {  # a pane on stdin: what the prompt box holds, squashed 
 # Then blank lines and rules are dropped. What remains must end in a footer (two lines when it wrapped; with a box below,
 # one more row under it may be a notice), with a rule above it and a cursor row between them (indented, above a box), and no conversation line (column 0) on the way up. So a
 # footer quoted in a reply is no dialog; a dialog drawn above an empty box is one.
+# With a box, only a rule at column 0 tops a dialog: every dialog captured starts so, and what a reply quotes is indented or stands on
+# the line of its mark. A dialog quoted at the end of a reply is told by that: up to the mark every line is indented two columns or more,
+# and the block has a rule of its own. Where the two cannot be told apart the screen stays not idle: a block with no rule, one indented
+# by less than two columns, and a quote whose first line has scrolled off.
 # Exit 0 a dialog (prints how many lines lead up to and include its footer); 4 a dialog with no cursor row, on a screen with
 # no box; 2 a cursor row under a rule above the box with no footer known here: not typed into, not read; 3 a box and no
 # dialog; 1 no box and no dialog.
@@ -494,10 +498,19 @@ elsif ($box && $end > 0 && $l[$end] !~ $mark) {
 }
 $F = $end if $F < 0 && $end > 0 && $l[$end] !~ $mark && $is->("$l[$end - 1] $l[$end]");
 my $above = 0;   # a rule or a cursor row above the footer, before the conversation
+my $top = $box ? qr/^[─▔]{4,}/ : qr/^\s*[─▔]{4,}/;   # a rule that can top a dialog
+# quoted($i): the lines below mark line $i, down to the footer, are a block that the reply holds
+my $quoted = sub {
+  my ($i) = @_;
+  return 0 unless $box && $l[$i] =~ /^⏺/;
+  my @b = grep { $_ ne "" } @l[$i + 1 .. $F];
+  return !(grep { !/^\s\s/ } @b) && ($l[$i] =~ /^⏺\s*[─▔]{4,}/ || grep { /^\s+[─▔]{4,}/ } @b);
+};
 if ($F >= 0) {
   my $row = 0;
   for (my $i = $F - 1; $i >= 0; $i--) {
-    if ($l[$i] =~ /^\s*[─▔]{4,}/) { if ($row) { print $F + 1, "\n"; exit 0 } $above = 1; next }
+    if ($l[$i] =~ $top) { if ($row) { print $F + 1, "\n"; exit 0 } $above = 1; next }
+    exit 3 if $l[$i] =~ $mark && $quoted->($i);
     last if $l[$i] =~ $mark;
     $above = 1 if $l[$i] =~ /^\s*(?:│ ?)?❯\s*\S/;
     $row = 1 if $l[$i] =~ ($box ? qr/^\s+(?:│ ?)?❯\s*\S/ : qr/^\s*(?:│ ?)?❯\s*\S/);   # with a box, a cursor row is indented
@@ -513,7 +526,7 @@ unless ($box) {
 }
 my $row = 0;
 for (my $i = $end; $i >= 0; $i--) {
-  if ($l[$i] =~ /^\s*[─▔]{4,}/) { exit 2 if $row; next }
+  if ($l[$i] =~ $top) { exit 2 if $row; next }
   last if $l[$i] =~ $mark;
   $row = 1 if $l[$i] =~ /^\s+❯\s*\S/;   # indented as a dialog draws its cursor row; an echoed line is not
 }
