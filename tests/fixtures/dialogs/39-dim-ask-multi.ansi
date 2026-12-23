@@ -1,0 +1,40 @@
+  [2m[37m⎿  $ touch sample-was-here.txt && ls -l sample-was-here.txt
+  ⎿  Interrupted · What should Claude do instead?[0m                                                   
+
+[37m[100m❯ [97mUse the Write tool to create note.txt with the two lines one and two.[39m                             
+
+[91m[49m⏺ [1m[39mWrite[0m(]8;id=108ygcz;file:///private/tmp/hmdim.oJZR9a/w-dark-ansi/note.txt\note.txt]8;;\)   
+[2m[37m  ⎿  [0;1mRejected [0;2m[37mwrite to [0;1m[37m]8;id=108ygcz;file:///private/tmp/hmdim.oJZR9a/w-dark-ansi/note.txt\note.txt[0m]8;;\                              
+      [2m[37m1 [0m[37mone[39m                                      
+      [2m[37m2 [0m[37mtwo
+
+[100m❯ [97mCall AskUserQuestion once with one single-select question: header Size, question Which size?, [39m    
+  [97moptions Small, Large. Nothing else.[39m                                                               
+
+[37m[49m⏺ [39mDeclined to answer Claude's questions:
+  [2m[37m⎿  [0m[37m· Which size? (Small / Large)[39m                                                                  
+
+[37m[100m❯ [97mCall AskUserQuestion once with two single-select questions: header Size (question Which size?, [39m   
+  [97moptions Small, Large) and header Shape (question Which shape?, options Round, Square). Nothing [39m   
+  [97melse.[39m                                                                                             
+
+[37m[49m⏺ [39mDeclined to answer Claude's questions:
+  [2m[37m⎿  [0m[37m· Which size? (Small / Large)
+     · Which shape? (Round / Square)[39m                                                                
+
+[37m[100m❯ [97mCall AskUserQuestion once with one question, multiSelect true: header Parts, question Which [39m      
+  [97mparts?, options Roof, Door. Nothing else.[39m                                                         
+
+[49m────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk [0;2m[37m· [0mParts                                                                                       
+
+  Which parts?                                                                                      
+  [94m❯ [2m[37m1. [0m[ ] [94mRoof[39m                                                                                     
+           [37mRoof
+    [2m2. [0m[ ] Door                               
+           [37mDoor[39m                                     
+    [2m[37m3. [0m[ ] [37mType something else
+       [1m[39mSubmit[0m                                                                                       
+
+  [2m[37m↑/↓ to navigate · space to toggle · esc to cancel[0m                                                 
+[37m───────────────────────────────────────────────────────────────────────────────────── sample-agent ─

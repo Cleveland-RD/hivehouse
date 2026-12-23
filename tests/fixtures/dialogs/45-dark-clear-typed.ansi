@@ -1,0 +1,40 @@
+
+ [38;5;174m▐[48;5;16m▛███▛█[39m[49m   [1mClaude Code [0m[38;5;248mv2.1.357
+[38;5;174m▝▜[48;5;16m█████[49m█▀  [38;5;248mHaiku 5.5 · Claude Team
+ [38;5;174m▝▝   ▝▝   [38;5;248m/private/tmp/hmdim.oJZR9a/w-dark
+
+  [38;5;174m✉ [1m[39mYou've got mail [0m[38;5;248m· a letter from the Claude Code team · [4m[39m/letter[0m [38;5;248mto open
+
+[48;5;236m❯ [38;5;231mRun exactly this with the Bash tool, in the foreground, and say done after it: sleep 24[39m           
+
+[49m  [38;5;248mRan [1m1 [0m[38;5;248mshell command[39m          
+
+[38;5;231m⏺ [39mDone.
+
+[38;5;248m✻ Sautéed for 25s · done 17:32
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[39m  [38;5;153m❯ /[1mclear[0m                      [38;5;153mStart a new session with empty context; loops carry over, and the
+[39m                                [38;5;153mold one stays in /resume
+[38;5;244m───────────────────────────────────────────────────────────────────────────────────── sample-agent ─
+[39m❯ [38;5;153m/clear[39m                                                                                 
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────
+  [38;5;248m⏸ manual mode on[39m                                  

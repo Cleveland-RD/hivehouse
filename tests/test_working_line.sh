@@ -77,6 +77,10 @@ assert_eq "a dim detail only" "$(secs "$(dimline $'✶ Effecting… (6s · \e[2m
 assert_eq "a whole dim working line" "$(secs "$(dimline $'\e[2m✶ Effecting… (6s · thinking)\e[0m')")" "6"
 assert_eq "a dim Tip line under the spinner" "$(secs "$(dimline '✶ Effecting… (6s · thinking)' $'  \e[2m⎿  Tip: use /help\e[0m')")" "6"
 unknown "$(dimline '✶ Effecting… (6s · thinking)' $'  \e[2msome reply text\e[0m')" "dim text between the spinner and the box, judged like any other"
+echo "-- a real working screen of the dark-ansi theme: the elapsed time is dim, and the hung check needs it"
+assert_eq "a real dim sleep screen gives its seconds" "$(secs "$W/11-dim-sleep.ansi")" "11"
+a=$(hh_pane_clean < "$W/11-dim-sleep.ansi"); b=$(sed 's/(11s/(12s/g' "$W/11-dim-sleep.ansi" | hh_pane_clean)
+[ "$a" != "$b" ] && ok "...and a change of only the time changes what stillness compares" || bad "the dim time does not reach the stillness check"
 echo "-- the pattern sits beside the idle check's header"
 a=$(grep -n '^# TIED TO THE CLAUDE CODE TERMINAL UI (checked' "$HH_REPO_ROOT/bin/hh-lib.sh" | cut -d: -f1); b=$(grep -n '^HH_WORKING_RE=' "$HH_REPO_ROOT/bin/hh-lib.sh" | cut -d: -f1)
 [ -n "$a" ] && [ -n "$b" ] && [ "$((b - a))" -le 12 ] && [ "$b" -ge "$a" ] && ok "HH_WORKING_RE is within twelve lines of the idle check's header" || bad "HH_WORKING_RE ($b) is not beside the idle check's header ($a)"

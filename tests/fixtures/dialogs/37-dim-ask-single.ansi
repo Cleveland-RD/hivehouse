@@ -1,0 +1,40 @@
+  were built on islands or reefs where the sea was always trying to take them back, so their        
+  architecture was practical: thick walls, sturdy foundations, and a shape that could withstand     
+  storms.
+
+  Today most lighthouses run on automated electric lamps and GPS has made them less essential for   
+  navigation, yet many still stand. They have become landmarks, symbols of safety, and favorite     
+  subjects for painters and photographers. Their enduring appeal may lie in the idea behind them:   
+  that in the darkest and most dangerous hours, someone built something whose only job was to say,
+  steadily and clearly, [3mhere is the way through.
+
+[0;2m[37m✻ Brewed for 4s · done 17:26[0m                                                                        
+
+[37m[100m❯ [97mRun exactly this with the Bash tool: touch sample-was-here.txt && ls -l sample-was-here.txt[39m       
+
+[49m  [2m[37mDid not run [0;1m[37m1 [0;2m[37mcall
+  ⎿  $ touch sample-was-here.txt && ls -l sample-was-here.txt[0m                                    
+[2m[37m  ⎿  Interrupted · What should Claude do instead?
+
+[0m[37m[100m❯ [97mUse the Write tool to create note.txt with the two lines one and two.[39m                             
+
+[91m[49m⏺ [1m[39mWrite[0m(]8;id=108ygcz;file:///private/tmp/hmdim.oJZR9a/w-dark-ansi/note.txt\note.txt]8;;\)                                            
+[2m[37m  ⎿  [0;1mRejected [0;2m[37mwrite to [0;1m[37m]8;id=108ygcz;file:///private/tmp/hmdim.oJZR9a/w-dark-ansi/note.txt\note.txt[0m]8;;\                  
+      [2m[37m1 [0m[37mone
+      [2m2 [0m[37mtwo[39m                                                                                         
+
+[37m[100m❯ [97mCall AskUserQuestion once with one single-select question: header Size, question Which size?, [39m    
+  [97moptions Small, Large. Nothing else.[39m                                                               
+
+[49m────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk [0;2m[37m· [0mSize
+
+  Which size?                                                                                       
+  [94m❯ [2m[37m1. [0m[94mSmall
+       [2m[37mSmall size
+    2. [0mLarge                                                                                      
+       [2m[37mLarge size[0m                                                                                   
+    [2m[37m3. [0m[37mType something else[39m                                                                          
+
+  [2m[37m↑/↓ to navigate · enter to select · esc to cancel[0m                                                 
+[37m───────────────────────────────────────────────────────────────────────────────────── sample-agent ─

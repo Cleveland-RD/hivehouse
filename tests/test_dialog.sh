@@ -319,17 +319,23 @@ done
 # ---- every stored screen, as stored and with every escape code taken out: the same answer ----
 T_PLAIN="$T_TMP/plain"; mkdir "$T_PLAIN"
 bare() { perl -pe 's/\e\][^\a\e]*(?:\a|\e\\)//g; s/\e\[[0-9;?]*[A-Za-z]//g' "$1"; }
+read_n=0
 for f in "$HH_REPO_ROOT"/tests/fixtures/dialogs/*.ansi "$HH_REPO_ROOT"/tests/fixtures/working/*.ansi; do
-  n=$(basename "$f" .ansi); bare "$f" > "$T_PLAIN/$n"
+  read_n=$((read_n + 1)); n=$(basename "$f" .ansi); bare "$f" > "$T_PLAIN/$n"
   a=$(hh_dialog_parse < "$f"); ra=$?; b=$(hh_dialog_parse < "$T_PLAIN/$n"); rb=$?
   assert_eq "$n: the same dialog, or none, without its escape codes" "$rb $b" "$ra $a"
   a=$(hh_pane_clean < "$f" | hh_pane_idle_text; echo $?); b=$(hh_pane_clean < "$T_PLAIN/$n" | hh_pane_idle_text; echo $?)
-  # without the codes nothing tells a placeholder from typed text: such a screen is then not idle, which is the safe side
-  if [ "$a$b" = 01 ] && grep -q $'\xe2\x9d\xaf\xc2\xa0\e\\[2m' "$f"; then b=0; fi
-  assert_eq "...the same word on idle" "$b" "$a"
+  case "$n" in
+    # without the codes nothing tells a placeholder from typed text: not idle then, which is the safe side
+    19-idle|25-after-esc|27-status-idle|40-dim-idle) assert_eq "...its placeholder: idle as stored, not without the codes" "$a$b" "01" ;;
+    # a dim prompt mark is a session at work: not idle as stored; without the codes it looks like an empty prompt
+    43-dim-working|44-dim-sleep-first|11-dim-sleep) assert_eq "...its dim mark: not idle as stored" "$a$b" "10" ;;
+    *) assert_eq "...the same word on idle" "$b" "$a" ;;
+  esac
   a=$(hh_pane_working_seconds < "$f"; echo $?); b=$(hh_pane_working_seconds < "$T_PLAIN/$n"; echo $?)
   assert_eq "...and on the working line" "$b" "$a"
 done
+[ "$read_n" -ge 48 ] && ok "(stored screens read: $read_n)" || bad "only $read_n stored screens read"
 
 # ---- every stored dialog redrawn with its secondary text dim, alone and above an empty prompt box ----
 # dimmed <part> <file without codes>: that part of the screen drawn dim; all = one dim run from the first line to the last
@@ -337,6 +343,7 @@ dimmed() { P="$1" R="$HH_DIALOG_FOOTER" perl -0pe '
   my ($on, $off, $p) = ("\e[2m\e[37m", "\e[0m", $ENV{P});
   if ($p eq "footer") { s/^(.*(?:$ENV{R}).*)$/$on$1$off/gmi }
   elsif ($p eq "digits") { s/^([ \t]*(?:\xe2\x9d\xaf[ \t]*)?)(\d\.[ \t])/$1$on$2$off/gm }
+  elsif ($p eq "mark") { s/^([ \t]+)(\xe2\x9d\xaf)/$1$on$2$off/gm }
   elsif ($p eq "cursor") { s/^([ \t]+\xe2\x9d\xaf)([ \t].*)$/$1$on$2$off/gm }
   elsif ($p eq "rules") { s/^([ \t]*(?:\xe2\x94\x80|\xe2\x96\x94){4}.*)$/$on$1$off/gm }
   else { $_ = "$on$_$off" }' "$2"; }
@@ -352,7 +359,8 @@ for f in "$HH_REPO_ROOT"/tests/fixtures/dialogs/*.ansi; do
     tail_of() { [ "$where" = alone ] || emptybox; }
     want=$( (cat "$T_PLAIN/$n"; tail_of) | hh_dialog_parse) || { bad "$n $where: the plain redraw is no dialog"; continue; }
     wrong=""
-    for part in footer digits cursor rules all; do
+    dimmed all "$T_PLAIN/$n" | cmp -s - "$T_PLAIN/$n" && wrong=" nothing-redrawn"
+    for part in footer digits cursor mark rules all; do
       got=$( (dimmed "$part" "$T_PLAIN/$n"; tail_of) | hh_dialog_parse)
       i=$( (dimmed "$part" "$T_PLAIN/$n"; tail_of) | hh_pane_clean | hh_pane_idle_text; echo $?)
       [ "$i" = 3 ] && [ "$got" = "$want" ] || wrong="$wrong $part(idle $i)"
@@ -362,6 +370,34 @@ for f in "$HH_REPO_ROOT"/tests/fixtures/dialogs/*.ansi; do
 done
 [ "$seen" -ge 20 ] && ok "(the stored dialogs were redrawn: $seen)" || bad "only $seen stored dialogs redrawn"
 
+# rule rows drawn dim on any stored screen: the box is still a box, the same word on idle and on the working line
+moved=""
+for f in "$T_PLAIN"/*; do
+  dimmed rules "$f" > "$T_TMP/ruled"
+  a="$(hh_pane_clean < "$f" | hh_pane_idle_text; echo $?) $(hh_pane_working_seconds < "$f"; echo $?)"
+  b="$(hh_pane_clean < "$T_TMP/ruled" | hh_pane_idle_text; echo $?) $(hh_pane_working_seconds < "$T_TMP/ruled"; echo $?)"
+  [ "$a" = "$b" ] || moved="$moved $(basename "$f")"
+done
+assert_eq "dim rule rows move nothing" "$moved" ""
+
+# ---- real screens of the dark-ansi theme (Claude Code 2.1.357), which draws secondary text dim ----
+for n in 36-dim-write-permission 37-dim-ask-single 38-dim-ask-two 39-dim-ask-multi; do
+  assert_eq "$n is a dialog" "$(idle_of "$n")" "3"
+  d=$(dlg "$n"); assert_status "...and is read" $? 0
+  assert_eq "...numbered, cursor on the first, Escape offered" "$(j "$d" '"\(.kind) \(.cursor) \(.esc)"')" "numbered 1 true"
+done
+assert_eq "the write permission: switching to accept edits saves a rule" "$(j "$(dlg 36-dim-write-permission)" '[.options[].saves_rule] | map(tostring) | join(",")')" "false,true,false"
+assert_eq "one question: its choices" "$(j "$(dlg 37-dim-ask-single)" '[.options[] | select(.offered) | .label] | join("|")')" "Small|Large"
+assert_eq "a multi-select says so" "$(j "$(dlg 39-dim-ask-multi)" .multi)" "true"
+assert_eq "an idle prompt with its dim placeholder" "$(idle_of 40-dim-idle)" "0"
+assert_eq "half-typed text is text" "$(idle_of 41-dim-typed) $(hh_pane_prompt_text < "$F/41-dim-typed.ansi")" "1 halftypedtext"
+for n in 42-dim-clear-typed 45-dark-clear-typed; do
+  assert_eq "$n: /clear stands in the box" "$(idle_of "$n") $(hh_pane_prompt_text < "$F/$n.ansi")" "1 /clear"
+done
+for n in 43-dim-working 44-dim-sleep-first; do
+  assert_eq "$n: at work, its mark dim: not idle, nothing typed in it" "$(idle_of "$n") [$(hh_pane_prompt_text < "$F/$n.ansi")]" "1 []"
+done
+
 # ---- the placeholder is still dropped, where it stands ----
 rule='────────────────────────'
 ph() { printf '%s\n' '⏺ done' "$rule" "$@" "$rule" '  ? for shortcuts'; }
@@ -369,6 +405,25 @@ two=$(ph $'\xe2\x9d\xaf\xc2\xa0\e[2mTry "a long suggestion that' $'  goes on"\e[
 assert_eq "a dim placeholder over two lines: idle" "$(printf '%s\n' "$two" | hh_pane_clean | hh_pane_idle_text; echo $?)" "0"
 assert_eq "...and nothing in the box" "$(printf '%s\n' "$two" | hh_pane_prompt_text)" ""
 assert_eq "a dim completion after typed text is not typed text" "$(ph $'\xe2\x9d\xaf\xc2\xa0/ex\e[2mit\e[0m' | hh_pane_prompt_text)" "/ex"
+mark=$'\e[2m\e[37m\xe2\x9d\xaf\e[0m\xc2\xa0'
+q=$(ph "$mark"'do this'); assert_eq "text typed after a dim mark is read" "$(printf '%s\n' "$q" | hh_pane_prompt_text) $(printf '%s\n' "$q" | hh_pane_clean | hh_pane_idle_text; echo $?)" "dothis 1"
+q=$(ph "$mark"); assert_eq "an empty prompt under a dim mark is not idle" "$(printf '%s\n' "$q" | hh_pane_clean | hh_pane_idle_text; echo $?)" "1"
+q=$(ph $'\xe2\x9d\xaf\xc2\xa0' $(printf '\e[2mrow%s\e[0m ' 1 2 3 4 5)); assert_eq "five dim status rows under an empty box: idle" "$(printf '%s\n' "$q" | hh_pane_clean | hh_pane_idle_text; echo $?)" "0"
+for c in '38;2;1;2;3' '48;2;1;2;3' '38;5;2' '48;5;2'; do
+  q=$(ph $'\xe2\x9d\xaf\xc2\xa0\e['"$c"$'mtyped\e[0m')
+  assert_eq "text typed in colour $c is text" "$(printf '%s\n' "$q" | hh_pane_prompt_text) $(printf '%s\n' "$q" | hh_pane_clean | hh_pane_idle_text; echo $?)" "typed 1"
+done
+# made screens: a dialog whose every faint part is dim, above an empty box, and above a box whose mark is dim too
+dlgrows=('⏺ done' "$rule" ' Pick one' $' \e[2m\xe2\x9d\xaf\e[0m \e[2m1. \e[0mYes' $'   \e[2m2. \e[0mNo' $' \e[2menter to select · esc to cancel\e[0m')
+q=$(printf '%s\n' "${dlgrows[@]}" "$rule" $'\xe2\x9d\xaf\xc2\xa0' "$rule" | hh_pane_clean | hh_pane_idle_text; echo $?)
+assert_eq "cursor mark, digits and footer dim above an empty box: a dialog" "$q" "3"
+q=$(printf '%s\n' "${dlgrows[@]}" "$rule" "$mark" "$rule" | hh_pane_clean | hh_pane_idle_text; echo $?)
+case "$q" in 1|3) ok "...above a box whose mark is dim: never idle" ;; *) bad "...above a box whose mark is dim: reads $q" ;; esac
+q=$(printf '%s\n' '⏺ done' $'\e[2m'"$rule" ' Pick one' ' ❯ 1. Yes' '   2. No' $' zz · esc to frobnicate\e[0m' "$rule" $'\xe2\x9d\xaf\xc2\xa0' "$rule" | hh_pane_clean | hh_pane_idle_text; echo $?)
+case "$q" in 1|3) ok "one dim run with an unknown footer above an empty box: never idle" ;; *) bad "one dim run, unknown footer: reads $q" ;; esac
+q=$(printf '%s\n' '⏺ done' "$rule" ' Pick one' "$rule" $'\xe2\x9d\xaf \e[2m1. Yes' $'  2. No\e[0m' $'\e[2menter to select · esc to cancel\e[0m' "$rule" | hh_pane_clean | hh_pane_idle_text; echo $?)
+assert_eq "a cursor row at column 0 with a dim digit, between two rules: a dialog, not a prompt" "$q" "3"
+
 assert_eq "a true-colour code holds no dim" "$(printf '\e[38;2;1;2;3mkept\e[0m\n' | hh_pane_clean)" "kept"
 
 t_done
