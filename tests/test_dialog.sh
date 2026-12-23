@@ -408,7 +408,7 @@ assert_eq "a dim completion after typed text is not typed text" "$(ph $'\xe2\x9d
 mark=$'\e[2m\e[37m\xe2\x9d\xaf\e[0m\xc2\xa0'
 q=$(ph "$mark"'do this'); assert_eq "text typed after a dim mark is read" "$(printf '%s\n' "$q" | hh_pane_prompt_text) $(printf '%s\n' "$q" | hh_pane_clean | hh_pane_idle_text; echo $?)" "dothis 1"
 q=$(ph "$mark"); assert_eq "an empty prompt under a dim mark is not idle" "$(printf '%s\n' "$q" | hh_pane_clean | hh_pane_idle_text; echo $?)" "1"
-q=$(ph $'\xe2\x9d\xaf\xc2\xa0' $(printf '\e[2mrow%s\e[0m ' 1 2 3 4 5)); assert_eq "five dim status rows under an empty box: idle" "$(printf '%s\n' "$q" | hh_pane_clean | hh_pane_idle_text; echo $?)" "0"
+q=$(printf '%s\n' '⏺ done' "$rule" $'\xe2\x9d\xaf\xc2\xa0' "$rule"; printf '  \e[2mrow%s\e[0m\n' 1 2 3 4 5); assert_eq "five dim status rows under an empty box: idle" "$(printf '%s\n' "$q" | hh_pane_clean | hh_pane_idle_text; echo $?)" "0"
 for c in '38;2;1;2;3' '48;2;1;2;3' '38;5;2' '48;5;2'; do
   q=$(ph $'\xe2\x9d\xaf\xc2\xa0\e['"$c"$'mtyped\e[0m')
   assert_eq "text typed in colour $c is text" "$(printf '%s\n' "$q" | hh_pane_prompt_text) $(printf '%s\n' "$q" | hh_pane_clean | hh_pane_idle_text; echo $?)" "typed 1"
