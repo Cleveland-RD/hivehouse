@@ -34,7 +34,7 @@ this screen each time, by design; that dialog reaches the owner through the hub.
 - `hh-disk --min-gb ${user_config.min_free_gb}`: free space now.
 - `hh-manifest list`: what is recorded. Show the owner a short table of kind and what.
 - `git status` and `git log` in the project: whether each worktree's work has landed or is still needed.
-- Ask the owner (AskUserQuestion) about anything whose work has not landed: a dirty or unmerged worktree is kept and
+- Ask the owner (AskUserQuestion; under a hub, message the hub) about anything whose work has not landed: a dirty or unmerged worktree is kept and
   reported, and the owner decides what to do with it.
 
 ## 2. Preview

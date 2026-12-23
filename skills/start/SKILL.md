@@ -78,7 +78,8 @@ line beginning `HH-CLARIFY:` so the question is recognisable.
 ## 3. Clarify the task
 
 Ask only about points the task text and the project do not settle: scope, done condition, what is out of scope,
-product choices, paid steps. Use `AskUserQuestion`, multiple choice where possible. A clear task gets no questions; an
+product choices, paid steps. Use `AskUserQuestion`, multiple choice where possible; under a hub you have no
+`AskUserQuestion`, so send the hub the same questions and options as one message. A clear task gets no questions; an
 unclear one never gets an assumption in place of a question. Every option you offer must satisfy the rules the owner
 has already fixed. Write `HH-CLARIFY:` before these questions too.
 

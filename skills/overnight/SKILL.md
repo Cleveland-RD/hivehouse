@@ -55,7 +55,8 @@ carry on as usual; never install or enable it. The morning report follows it too
 ## 1. Close every open question
 
 List the open decisions: scope, done conditions, paid steps, what may be pushed, where to run. Ask each with
-`AskUserQuestion`, multiple choice, until none remain. Write `HH-CLARIFY:` before the questions. Every option must satisfy
+`AskUserQuestion`, multiple choice, until none remain (under a hub you have no `AskUserQuestion`: message the hub the
+questions and options). Write `HH-CLARIFY:` before the questions. Every option must satisfy
 a rule the owner has already fixed. Nobody is there to answer after this step, so an assumption made here is a
 decision made for the owner: ask instead.
 
