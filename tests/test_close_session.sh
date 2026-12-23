@@ -14,6 +14,12 @@ for FORM in self hub; do
   assert_contains "...and it is logged" "$(log)" "closed orchestrator"
   [ -n "$(pane_of o)" ] && ok "...the pane and the shell under it stay" || bad "the pane is gone"
 
+  echo "-- $FORM: a caller that reads through a pipe is not held by the detached copy"
+  reset gated-exits; t0=$(date +%s); x=$(${FORM}_close); t1=$(($(date +%s) - t0))
+  [ "$t1" -le 3 ] && ok "$FORM: returns at once through a pipe" || bad "a pipe held the caller ${t1}s"
+  : > "$FLAG"; CRC=0; finished
+  [ ! -e "$ST/team/orchestrator/rotate.lock" ] && ok "...and its lock is gone at the end" || bad "the lock is left"
+
   echo "-- $FORM: the orchestrator is its pane's own process, on a tmux server of its own"
   reset exits own "$T_TMP/other.sock"; p=$(cpid)
   close; assert_status "$FORM: accepted" $? 0
