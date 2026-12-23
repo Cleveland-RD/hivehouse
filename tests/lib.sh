@@ -33,6 +33,22 @@ unset T_RUN_DIR
 export T_STRAY="${TMPDIR:-/tmp}/hhstray.$$.$RANDOM$RANDOM"
 T_REFUSED=""   # set when a refused call is found
 T_EXIT_CMD=""  # what the test file itself asked to run at exit
+# A failed check in a subshell (behind a pipe, in ( ) or $( )) prints and is then forgotten with the shell that counted it, so
+# `bad` also writes each one to T_LOST, a file of this shell's own beside the run folder (a file without t_setup has none, and
+# t_teardown removes it). More failures written than counted turns a success into a failure. Not exported: a test file run by
+# this one keeps its own. T_COUNTED holds those this shell saw, to name the others.
+unset T_LOST
+T_LOST="${TMPDIR:-/tmp}/hhfail.$$.$RANDOM$RANDOM"
+{ : > "$T_LOST"; } 2>/dev/null || true
+T_COUNTED=""
+t_nothing_lost() {
+  local n=0 line said=""
+  [ -f "$T_LOST" ] && [ -w "$T_LOST" ] || { echo "tests: the note of failures cannot be kept ($T_LOST): one may be lost" >&2; return 1; }
+  while IFS= read -r line; do n=$((n + 1)); case $'\n'"$T_COUNTED" in *$'\n'"$line"$'\n'*) ;; *) said="$said  $line"$'\n' ;; esac; done < "$T_LOST"
+  [ "$n" -gt "$FAILS" ] || return 0
+  printf 'tests: a failure was lost: %s failed, %s counted (a check ran in a subshell)\n%s' "$n" "$FAILS" "$said" >&2
+  return 1
+}
 # A file's own `trap ... EXIT` would replace the handler that looks for refused calls, so it is kept and run by that handler.
 # A subshell's trap is its own and goes to the shell's trap.
 trap() {
@@ -57,7 +73,10 @@ t_exit() {  # the one EXIT handler. It calls exit only to turn a success into a 
     T_REFUSED=1; echo "tests: refused tmux calls:" >&2; cat "$T_STRAY" >&2
   fi
   rm -f "$T_STRAY"
-  [ "$s" != 0 ] || [ -z "$T_REFUSED" ] || exit 1
+  local lost=""
+  t_nothing_lost || lost=1
+  rm -f "$T_LOST"
+  [ "$s" != 0 ] || [ -z "$T_REFUSED$lost" ] || exit 1
 }
 builtin trap t_exit EXIT
 # The names, stated here for every test and spelled in no other test (tests/test_names.sh holds it to that). They are written out,
@@ -340,8 +359,17 @@ t_node_claude() {
   printf '%s\n' "$d/claude"
 }
 ok()   { printf '  ok   %s\n' "$1"; }
-bad()  { printf '  FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
+bad()  {
+  local one=${1//$'\n'/ }
+  printf '  FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); T_COUNTED="$T_COUNTED$one"$'\n'
+  { printf '%s\n' "$one" >> "$T_LOST"; } 2>/dev/null || true
+}
 assert_eq()       { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: expected [$3] got [$2]"; fi; }
 assert_contains() { case "$2" in *"$3"*) ok "$1";; *) bad "$1: [$2] lacks [$3]";; esac; }
 assert_status()   { if [ "$2" -eq "$3" ]; then ok "$1"; else bad "$1: exit $2, expected $3"; fi; }
-t_done() { t_teardown; [ "$FAILS" -eq 0 ] || exit 1; }
+t_done() {
+  t_teardown
+  # a lost failure ends the file here, its own EXIT command run first in a shell of its own: one that calls exit would hide it
+  t_nothing_lost 2>/dev/null || { ( eval "$T_EXIT_CMD" ); T_EXIT_CMD=""; exit 1; }
+  [ "$FAILS" -eq 0 ] || exit 1
+}
