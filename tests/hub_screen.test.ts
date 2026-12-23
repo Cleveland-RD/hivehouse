@@ -121,7 +121,7 @@ const PANE = {
 } as const
 
 // The plugin's skills, whose names Claude Code refuses to a command the plugin registers (it refused /hub for /<plugin>:hub)
-const SKILLS = ['bubble-review', 'cleanup', 'doc-updater', 'gate', 'handoff', 'hub', 'overnight', 'review-plan', 'start']
+const SKILLS = ['bubble-review', 'cleanup', 'doc-updater', 'gate', 'handoff', 'hub', 'overnight', 'review-plan', 'start', 'tidy']
 const ran = (exitCode: number, stdout: string, stderr = '') => ({ value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } })
 
 // The hub's folder holds .hivehouse-hub/; every other path is itself, except one record that is a link into a project.
