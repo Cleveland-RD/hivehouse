@@ -218,7 +218,7 @@ from a file or an environment variable.
     stop when asked") is said once, and not tried again for 24 hours.
   Each beat also checks your own level (section 5b: rotate at `${user_config.rotate_at_percent}`%).
   Each beat, and after each rotation you hear of, also read `hh-watch --list`: what a stall watcher saw, each line to check
-  before you act on it. It types nothing and you never start it; when it says it never ran or is not running, tell the owner
+  before you act on it. It types nothing unless the owner switched its continue line on (`watch_continue_line`; the list says when it was sent), and you never start it; when it says it never ran or is not running, tell the owner
   once and give them the line `hh-watch --line` prints (`docs/watch.md`).
   If it prints `"away":false`, away has ended: `CronDelete` the job and tell the owner to restart you out of bypass (a
   `hh-hub back` line restarts you without it); until they have, ask in the conversation before every start, wake, run or

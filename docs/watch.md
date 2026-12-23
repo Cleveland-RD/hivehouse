@@ -48,6 +48,8 @@ With the plugin option `watch_continue_line` on, a pass may type one fixed line 
 - Only when the session's last entry is the limit, its reset time is more than a minute past, its record says it is idle,
   the pane is the recorded one and has been still for 15 seconds at an empty prompt, and no rotation or close is pending.
 - A limited session with a background task running is listed but never continued.
+- Not when the reset was more than 6 hours ago, and not in a project you put on hold (`hh-hub hold`): the list says so.
+  A watcher started inside a project does not know the hub's holds.
 - Once per session and reset time (`team/<name>/continued.json`), one session a pass. Enter is pressed only if the prompt
   holds the line and nothing changed while it was typed; otherwise the list says it was not sent, and nothing is cleared.
 

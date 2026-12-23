@@ -72,7 +72,7 @@ live_sockets() {  # the addresses of the sessions running now
 # hub's) whose turn ended on a usage limit whose reset time has passed. Once per session and reset time, one session a pass, under the
 # rotation's lock, and recorded before the first key; Enter only when the prompt holds the line and nothing has changed.
 CONTINUE_LINE="from the watcher, information: the usage limit's reset time has passed. Carry on with the task you were on."
-AFTER_RESET=60; CONTINUE_STILL=15; CONTINUE_WAIT=30   # seconds; the stillness is what a rotation asks
+AFTER_RESET=60; TOO_OLD=21600; CONTINUE_STILL=15; CONTINUE_WAIT=30   # seconds; the stillness is what a rotation asks
 continue_line() {  # continue_line <team root> <name> <pid> <session id> <reset> <transcript>: sets NOTE to what was done, for the list
   local dir="$1/$HH_STATE_DIR/team/$2" rec lock
   NOTE=""
@@ -128,8 +128,11 @@ look() {
   if [ "$(f .api.error)" = rate_limit ]; then
     local reset; reset=$(f .api.resets)
     NOTE=""
-    if [ "$CONTINUE" = 1 ] && [ "$TYPED" = 0 ] && [ "$role" != hub ] && [ "$status" = idle ] && hh_is_number "$reset" && [ "$NOW" -gt $((reset + AFTER_RESET)) ]; then
-      continue_line "$root" "$a" "$pid" "$sid" "$reset" "$tp"
+    if [ "$CONTINUE" = 1 ] && [ "$role" != hub ] && [ "$status" = idle ] && hh_is_number "$reset" && [ "$NOW" -gt $((reset + AFTER_RESET)) ]; then
+      # a hold is the hub's (hh-hub hold): a watcher inside a project knows none
+      if [ "$FORM" = hub ] && [ -f "$DIR/holds/$p" ]; then NOTE="; continue line not sent: the project is held"
+      elif [ $((NOW - reset)) -gt "$TOO_OLD" ]; then NOTE="; continue line not sent: the limit reset long ago"
+      elif [ "$TYPED" = 0 ]; then continue_line "$root" "$a" "$pid" "$sid" "$reset" "$tp"; fi
     fi
     if [ -n "$reset" ]; then item "$p" "$a" limited "usage limit until $(date -r "$reset" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$reset" '+%Y-%m-%d %H:%M'); may run earlier if the login was changed$NOTE" "$q" "$reset"
     else item "$p" "$a" limited "usage limit with no reset time" "$q"; fi
