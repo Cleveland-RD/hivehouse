@@ -912,6 +912,17 @@ hh_marked_hub_ok() {  # hh_marked_hub_ok <hub root> <claude pid>
     *) ! hh_away_for_hub "$1" || return 2 ;;
   esac
 }
+# The caller rule of what types into a team's panes or writes the hub's records (hh-hub's such commands, a watcher pass): a caller under a
+# Claude that carries the away marker must be the hub the start line launched. A caller with no Claude above it is for the caller to judge.
+hh_only_marked_hub() {  # hh_only_marked_hub <hub root> <the command's words>: exits 4 when this caller's Claude is not that hub
+  local cpid
+  cpid=$(hh_claude_ancestor) || return 0
+  hh_marked_hub_ok "$1" "$cpid"
+  case "$?" in
+    1) hh_die 4 "$2: this Claude carries the away marker but was not launched with HH_PROJECT=$1: only the hub that hh-hub away's start line launched may run it" ;;
+    2) hh_die 4 "$2: this session's launch environment cannot be read, so the away marker cannot be checked: refused while the owner is away" ;;
+  esac
+}
 # The SessionStart hook's update of hub.json, so that hh-hub rotate and the Stop hook still know the hub after `claude --resume` or a
 # /clear, both of which make the record stale until the next hh-hub self. The recorded live Claude may record a new session id (a /clear
 # gives one). Another process takes the record only when it is proven to be that hub resumed: the recorded Claude is gone, the session is

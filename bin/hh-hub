@@ -120,15 +120,7 @@ away_hub_caller() {
 # gets through it): so the script asks who is calling. A Claude carrying the away marker is the hub only when it was also launched with
 # HH_PROJECT set to this hub's folder (the hub's start line does; an agent's is its project). A caller that is not marked is unchanged.
 # An environment that cannot be read is no proof either way: refused while a delegate file names this hub, as away_hub_caller refuses.
-only_the_marked_hub() {  # only_the_marked_hub <hub root> <command word>
-  local cpid
-  cpid=$(hh_claude_ancestor) || return 0
-  hh_marked_hub_ok "$1" "$cpid"
-  case "$?" in
-    1) hh_die 4 "hh-hub $2: this Claude carries the away marker but was not launched with HH_PROJECT=$1: only the hub that hh-hub away's start line launched may run it" ;;
-    2) hh_die 4 "hh-hub $2: this session's launch environment cannot be read, so the away marker cannot be checked: refused while the owner is away" ;;
-  esac
-}
+only_the_marked_hub() { hh_only_marked_hub "$1" "hh-hub $2"; }   # only_the_marked_hub <hub root> <command word>
 # A project's name follows the agent-name rule (lower-case letters, digits, '_' and '-'): it becomes a tmux session, a
 # task id and part of an orchestrator's session name.
 check_name() { hh_is_agent_name "$1" || hh_die 4 "a project name is lower-case letters, digits, '_' and '-': $1"; }

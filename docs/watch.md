@@ -18,6 +18,8 @@ Run from the hub's folder it covers every project the hub knows, and keeps `watc
 inside a project it covers that project's teams and keeps it in `.hivehouse/`. No skill starts it. One watcher at a time:
 a second pass beside a running loop says so and ends; `--list` always works.
 
+While the owner is away, `--once` and `--loop` run only for the hub's own session, or from a terminal with no Claude above it: your own loop needs a terminal, or start it before you leave. `--list` and `--line` only read.
+
 The head of the list says when the last pass was (`NOT RUNNING` after 30 minutes without one, `never ran` without any).
 
 ## What is listed

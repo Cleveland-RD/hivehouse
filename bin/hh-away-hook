@@ -1016,6 +1016,11 @@ bash_text() {  # bash_text <command text> <cwd>: the rules for a command; a scri
         start) [ "$hn" -gt 0 ] || deny "hh-hub start with no arguments starts or attaches a hub, which is starting a session by hand and is not allowed from an away session (hh-hub start <project> <id> is)" ;;
       esac
     fi
+    if [ "$cmdw" = hh-watch ] && [ "$PROJ_REAL" != "$HUB" ]; then   # a pass types into panes and writes records; only reading is another session's
+      hs=""; hn=""
+      for tok in ${ws[@]+"${ws[@]}"}; do case "$tok" in --list|--line) hs=1 ;; --once|--loop) hn=1 ;; esac; done
+      { [ -n "$hs" ] && [ -z "$hn" ]; } || deny "a watcher pass (hh-watch --once or --loop) belongs to the hub's own session (it types into panes and writes the watcher's records), so no other away session may run it: hh-watch --list and --line only read"
+    fi
     case "$cmdw" in cd|pushd|popd)   # a relative script path later in the call is read from where the call has moved to; an unknown place is refused
       nx=""; seen=""
       for tok in ${ws[@]+"${ws[@]}"}; do

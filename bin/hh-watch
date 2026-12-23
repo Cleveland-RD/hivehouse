@@ -35,6 +35,23 @@ if [ "$FORM" = hub ]; then DIR="$ROOT/$HH_HUB_DIR"; else DIR="$ROOT/$HH_STATE_DI
 [ -z "$(git -C "$ROOT" ls-files -- "${DIR##*/}" 2>/dev/null)" ] || hh_die 3 "files under ${DIR##*/}/ are tracked by git; untrack them before using hivehouse here"
 OUT="$DIR/watch.json"; LOCK="$DIR/watch.lock"
 
+# who may run a pass, which types into panes (the continue line) and writes the watcher's records; --list and --line only read. A marked
+# session only when it is the hub. While the owner is away, a call with no Claude above it only from a terminal: the owner's own.
+if [ "$cmd" = once ] || [ "$cmd" = loop ]; then
+  # inside a project, ROOT is no hub: the hub is the one above it, and "away" is asked of the owner's delegate file, not of a folder
+  if [ "$FORM" = hub ]; then hub=$ROOT; else hub=$(hh_hub_find) || hub=""; fi
+  away=0; hh_jq_resolve
+  if [ -n "$HH_JQ" ]; then hh_delegate_mine && away=1 || [ "$HH_DR_ABSENT" = 1 ] || away=1; fi
+  if cpid=$(hh_claude_ancestor); then
+    hh_only_marked_hub "${hub:-/}" "hh-watch --$cmd"
+    if [ -z "$hub" ] && [ "$away" = 1 ]; then
+      hh_env_has "$cpid" HH_AWAY_BYPASS=1; [ $? -le 1 ] || hh_die 4 "hh-watch --$cmd: this session's launch environment cannot be read, so the away marker cannot be checked: refused while the owner is away"
+    fi
+  elif [ "$away" = 1 ] && [ ! -t 0 ]; then
+    hh_die 4 "hh-watch --$cmd: no Claude session is above this process and it has no terminal (a detached call), so while the owner is away it is refused: run it in a terminal of your own"
+  fi
+fi
+
 if [ "$cmd" = line ]; then printf 'cd %q && %q --loop\n' "$ROOT" "$HH_BIN/hh-watch"; exit 0; fi
 
 if [ "$cmd" = list ]; then
