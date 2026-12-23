@@ -27,6 +27,7 @@ unsetfake; hh_tmux set-environment -g -u HH_AWAY_BYPASS; hh_tmux set-environment
 assert_eq "...one tmux session, named after the hub" "$(sessions hub)" "1"
 waitfor hub "ARGV: /$T_PLUGIN:hub"; assert_status "...running claude for the hub" $? 0
 assert_contains "...named" "$(screen hub)" "ARGV: hub"
+case "$(screen hub)" in *"--disallowedTools"*) bad "the hub lost its question picker: it talks to the owner" ;; *) ok "...the hub itself keeps the question picker" ;; esac
 assert_contains "...in the work folder" "$(hh_tmux display-message -p -t "$(paneof hub)" '#{pane_current_path}')" "$H"
 assert_contains "...with the hub's folder as its project, for custom/" "$(screen hub)" "HH_PROJECT=$H"
 assert_contains "...and not away: no marker, whatever the tmux server carries" "$(screen hub)" "ENV2: HH_AWAY_BYPASS= HH_AWAY_HUB= HH_AWAY_MCP_ALLOW="

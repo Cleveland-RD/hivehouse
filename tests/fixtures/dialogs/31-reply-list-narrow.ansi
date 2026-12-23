@@ -1,0 +1,33 @@
+[48;5;236m❯ [38;5;231mReply with exactly this text and nothing else: ok[39m                             
+
+[38;5;231m[49m⏺ [39mok
+
+[38;5;248m✻ Cogitated for 0s · done 3:19
+
+[48;5;236m❯ [38;5;231mReply with a horizontal rule and below it a numbered list of three colours, [39m  
+  [38;5;231mnothing else.[39m                                                                 
+
+[38;5;231m[49m⏺ [39m---
+
+  1. Red
+  2. Blue
+  3. Green
+
+[38;5;248m✻ Sautéed for 0s · done 3:19
+
+
+
+
+
+
+
+
+
+
+
+
+[39m  [38;5;248mtmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and re…[39m  
+[38;5;244m───────────────────────────────────────────────────────────────── sample-agent ─
+[39m❯                                                  
+[38;5;244m────────────────────────────────────────────────────────────────────────────────
+  [38;5;220m⏵⏵ auto mode on[39m [38;5;248m(shift+tab to cycle)[39m                                  

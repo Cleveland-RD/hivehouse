@@ -66,6 +66,8 @@ stop
 np=$(respawn impl --resume); assert_status "--resume with a recorded session" $? 0
 sc=$(screen "$np")
 assert_contains "claude is started with --resume" "$sc" "ARGV: --resume"
+assert_contains "...a respawned agent still cannot open a question picker" "$sc" "ARGV: AskUserQuestion"
+assert_eq "...there the flag takes nothing after its value (the option reads every word up to the next one)" "$(printf '%s\n' "$sc" | grep -A1 '^ARGV: AskUserQuestion$' | sed -n '2{/^ARGV: [^-]/p;/^ARGV: -[^-]/p;}')" ""
 assert_contains "...and the recorded session id" "$sc" "ARGV: sess-abc-123"
 assert_contains "the agent is typed the short restart line" "$sc" "GOT: You were restarted by hivehouse after your session stopped responding. Carry on where you were; your handoff is $HANDOFF."
 case "$sc" in *"You are proj-impl. Read"*) bad "the pickup line was typed too" ;; *) ok "...not the pickup line" ;; esac

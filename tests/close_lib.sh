@@ -16,7 +16,7 @@ TYPED="$T_TMP/typed"; FLAG="$T_TMP/flag"; HANDOFF="$ST/handoffs/orchestrator.md"
 # The stand-in, Claude by its argv. It draws what is typed into its prompt box, records every key in <typed> (Enter as a newline), and
 # runs a command file <typed>.cmd as its own child, as a Claude runs its Bash tool: that is how hh-self-close is called "by" it.
 # stays: ignores /exit. exits: ends on it. asks: answers /exit with a question. dlgonkey: the first key opens a dialog. drop: keys never
-# show in the box. quits: ends on the first key, leaving /exit on its screen. working: a still working line above an empty prompt. half: the owner's text is already in the box. dialog: a question on screen. busy: never idle. gated-*: never idle until
+# show in the box. quits: ends on the first key, leaving /exit on its screen. working: a still working line above an empty prompt. half: the owner's text is already in the box. dialog: a question on screen. above: a dialog drawn above an empty prompt box, as captured. abovekey: the first key opens that one. asksnew: answers /exit with a picker drawn as 2.1.356 draws it. busy: never idle. gated-*: never idle until
 # $FLAG exists; gated-gone then draws an idle prompt and ends, leaving that screen above the shell.
 cat > "$T_TMP/cl/claude" <<'EOF'
 mode=$1; typed=$2; flag=$3; buf=""
@@ -30,6 +30,7 @@ case "$mode" in
   gone) box; stty icanon echo; exit 0 ;;
   busy) while :; do poll; date; sleep 0.3; done ;;
   dialog) ask ;;
+  above) printf '\033[2J\033[H'; cat "${0%/*}/above-box.ansi" ;;
   half) buf="the owner's half" ; box "$buf" ;;
   working) printf '\n✳ Effecting… (3s · thinking)'; box ;;
   *) box ;;
@@ -39,19 +40,22 @@ while :; do
   IFS= read -rsn1 -t 1 k || continue
   if [ -n "$k" ]; then
     printf '%s' "$k" >> "$typed"; buf="$buf$k"
-    case "$mode" in quits) box /exit; stty icanon echo; exit 0 ;; dlgonkey) ask; mode=dialog ;; drop|dialog) ;; *) box "$buf" ;; esac
+    case "$mode" in quits) box /exit; stty icanon echo; exit 0 ;; dlgonkey) ask; mode=dialog ;; abovekey) printf '\033[2J\033[H'; cat "${0%/*}/above-box.ansi"; mode=dialog ;; drop|dialog|above) ;; *) box "$buf" ;; esac
   else
     printf '\n' >> "$typed"
     case "$mode:$buf" in
       exits:/exit) stty icanon echo; exit 0 ;;
       asks:/exit) bgask; mode=dialog ;;
-      dialog:*) ;;
+      asksnew:/exit) printf '\033[2J\033[H'; cat "${0%/*}/new-picker.ansi"; mode=dialog ;;
+      dialog:*|above:*) ;;
       *) buf=""; box ;;
     esac
   fi
 done
 EOF
 cp "$HH_REPO_ROOT/tests/fixtures/dialogs/09-background-exit.ansi" "$T_TMP/cl/background-exit.ansi"
+cp "$HH_REPO_ROOT/tests/fixtures/dialogs/18-single-after-digit-2.ansi" "$T_TMP/cl/above-box.ansi"
+cp "$HH_REPO_ROOT/tests/fixtures/dialogs/10-ask-single.ansi" "$T_TMP/cl/new-picker.ansi"
 pane_of() { hh_tmux list-panes -t "=$1" -F '#{pane_id}' 2>/dev/null | head -1; }
 child_of() { ps -A -o pid=,ppid= | awk -v pp="$1" '$2 == pp {print $1; exit}'; }
 start() {  # start <tmux session> <mode> <typed file> [own [socket]]: prints "<pane> <pane pid> <claude pid>". The stand-in runs below a shell

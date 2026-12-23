@@ -51,7 +51,7 @@ for FORM in self hub; do
   finished
   assert_contains "$FORM: the owner's half-typed text is never added to" "$(log)" "FAILED orchestrator"
   assert_eq "...nothing was typed" "$(typed)" ""
-  for m in dlgonkey drop; do
+  for m in dlgonkey abovekey drop; do
     reset "$m"; MAX=4 close; finished
     assert_contains "$FORM: /exit that does not reach the prompt ($m) is logged as failed" "$(log)" "FAILED orchestrator"
     assert_eq "...typed once, no Enter and nothing to clear it" "$(typed; printf '|%s' "$(wc -l < "$TYPED.orchestrator" | tr -d ' ')")" "/exit|0"
@@ -67,6 +67,8 @@ for FORM in self hub; do
   sleep 3; assert_eq "...and nothing is typed after /exit" "$(typed; printf '|%s' "$(wc -l < "$TYPED.orchestrator" | tr -d ' ')")" "/exit
 |1"
   ps -p "$p" >/dev/null 2>&1 && ok "...the session is left as it is" || bad "the session was ended"
+  reset asksnew; MAX=4 close; finished
+  assert_contains "$FORM: a question drawn above the session's named rule is logged as not closed" "$(log)" "not closed: a question is on the screen"
   reset gated-exits; close; sleep 2; record "$(cpid)" s1 proj-orchestrator shell; : > "$FLAG"
   stopped "a background command was started meanwhile" "background"
   reset busy; MAX=15 close; assert_status "$FORM: accepted while busy" $? 0
@@ -74,6 +76,8 @@ for FORM in self hub; do
   stopped "the pane went during the wait" "not the one recorded"
   reset dialog; close; assert_status "$FORM: accepted with a dialog up" $? 0
   stopped "a dialog is never typed into" "dialog"
+  reset above; close; assert_status "$FORM: accepted with a dialog above an empty prompt box" $? 0
+  stopped "a dialog above an empty prompt box is never typed into" "dialog"
   reset busy; MAX=3 close
   stopped "a pane that never goes idle" "never went idle"
 

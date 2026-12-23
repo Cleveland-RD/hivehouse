@@ -136,6 +136,7 @@ wp=$(hub wake app --mode auto --still 2 --max-wait 15 2>"$T_TMP/wake.err"); asse
 [ ! -s "$T_TMP/wake.err" ] && ok "...nothing on stderr" || bad "stderr: $(cat "$T_TMP/wake.err")"
 screen=$(hh_tmux capture-pane -p -J -S - -t "$wp")
 assert_contains "...its own conversation" "$screen" "ARGV: --resume"
+assert_contains "...still with no question picker after a resume" "$screen" "ARGV: --disallowedTools"
 assert_contains "...that session" "$screen" "ARGV: sess-1"
 assert_contains "...under its name" "$screen" "ARGV: app-orchestrator"
 assert_contains "...with a permission mode" "$screen" "ARGV: --permission-mode"
@@ -224,6 +225,10 @@ st=$(hub status tri --json | jq -c '.projects[0].orchestrator.starting')
 assert_eq "...status shows it waiting on the owner" "$(printf '%s' "$st" | jq -r '[.typed, .question] | map(tostring) | join(" ")')" "false true"
 qp=$(printf '%s' "$st" | jq -r .pane)
 assert_contains "...in the mode the project allows" "$(hh_tmux capture-pane -p -J -S - -t "$(hub status tri --json | jq -r '.projects[0].orchestrator.starting.pane')")" "ARGV: plan"
+qs=$(hh_tmux capture-pane -p -J -S - -t "$qp")
+assert_contains "...an orchestrator under a hub cannot open a question picker" "$qs" "ARGV: --disallowedTools"
+assert_contains "...the tool is named" "$qs" "ARGV: AskUserQuestion"
+assert_eq "...the flag takes nothing after its value (the option reads every word up to the next one)" "$(printf '%s\n' "$qs" | grep -A1 '^ARGV: AskUserQuestion$' | sed -n '2{/^ARGV: [^-]/p;/^ARGV: -[^-]/p;}')" ""
 hub start tri "$t3" --still 2 --max-wait 15 >/dev/null 2>"$T_TMP/q2.err"; assert_status "...never started again" $? 4
 assert_contains "...it points at continue" "$(cat "$T_TMP/q2.err")" "hh-hub continue tri"
 hub continue tri --still 2 --max-wait 15 >/dev/null 2>&1; assert_status "continue while the question is still there" $? 5
@@ -388,6 +393,23 @@ hub answer ru --choice 4 --seen "$qfp" >/dev/null 2>&1; assert_status "...nor th
 assert_eq "...nothing was sent" "$(nkeys)" "0"
 hub answer ru --choice 2 --seen "$qfp" >/dev/null 2>&1; assert_status "an offered option" $? 0
 assert_eq "...its digit" "$(seq_of)" "KEY: 2 "
+# a multi-select: a digit only ticks a box and how it is submitted was never proven, so the hub presses none
+ru_pane dialogfile "$FX/13-ask-multi.ansi"; sleep 1
+mfp=$(jj "$(hub dialog ru)" .fingerprint)
+hub answer ru --choice 1 --seen "$mfp" >/dev/null 2>"$T_TMP/a.err"; assert_status "an option of a multi-select" $? 4
+assert_contains "...says to answer in the pane" "$(cat "$T_TMP/a.err")" "in the pane"
+assert_eq "...and no key was sent" "$(nkeys)" "0"
+hub answer ru --choice esc --seen "$mfp" >/dev/null 2>&1; assert_status "...Escape still declines it" $? 0
+# two questions: a digit answers the page and the next one is up, which the reply tells from nothing having happened
+cp "$FX/11-ask-two.ansi" "$T_TMP/pages"; cp "$FX/22-two-after-digit-1.ansi" "$T_TMP/pages.next"
+ru_pane dialogpages "$T_TMP/pages"; sleep 1
+ao=$(hub answer ru --choice 1 --seen "$(jj "$(hub dialog ru)" .fingerprint)" 2>/dev/null); assert_status "a page of a two-question picker" $? 0
+assert_eq "...the dialog is not gone, and it is another one" "$(jj "$ao" '"\(.dialog_gone) \(.dialog_changed)"')" "false true"
+# a press that only moves the cursor is no next page
+cp "$FX/01-trust-folder.ansi" "$T_TMP/pages"; cp "$FX/01c-trust-after-down.ansi" "$T_TMP/pages.next"
+ru_pane dialogpages "$T_TMP/pages"; sleep 1
+ao=$(hub answer ru --choice 2 --seen "$(jj "$(hub dialog ru)" .fingerprint)" 2>/dev/null)
+assert_eq "...a screen where only the cursor moved is not another dialog" "$(jj "$ao" '"\(.dialog_gone) \(.dialog_changed)"')" "false false"
 # an unnumbered menu: arrow keys to the chosen row, then Enter as the last key
 ru_pane dialogfile "$FX/01-trust-folder.ansi"; sleep 1
 tfp=$(jj "$(hub dialog ru)" .fingerprint)
