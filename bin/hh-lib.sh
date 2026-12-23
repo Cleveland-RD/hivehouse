@@ -452,7 +452,7 @@ while (defined(my $l = <STDIN>)) {
   $l =~ s/\xc2\xa0/ /g;
   my @parts;   # [text, drawn dim]; tmux writes only changes of style, so the state is carried from line to line
   for my $t (split /(\e\[[0-9;?]*[A-Za-z])/, $l) {
-    if ($t !~ /^\e/) { push @parts, [$t, $dim] if length $t; next }
+    if ($t !~ /^\e\[[0-9;?]*[A-Za-z]\z/) { push @parts, [$t, $dim] if length $t; next }
     next unless $t =~ /^\e\[([0-9;]*)m$/;
     my @p = split /;/, $1, -1; @p = (0) unless @p;
     while (@p) {
