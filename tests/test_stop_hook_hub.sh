@@ -49,6 +49,12 @@ hub; out=$(stop); assert_eq "the same crossing is not told twice" "$out" ""
 hub; out=$(stop 60); assert_eq "below the level: nothing" "$out" ""
 [ ! -f "$MARK" ] && ok "...and the marker is dropped" || bad "the marker stayed below the level"
 hub; out=$(stop 40); assert_eq "a new crossing is told again" "$(printf '%s' "$out" | jq -r .decision)" "block"
+# the session hook's own line puts the failure before it right, and is not itself a failure; the hub is still asked
+printf '2026-12-22T00:00:00Z FAILED hub the clear did not take effect\n' > "$H/$T_HUB/rotate.log"; rm -f "$MARK"; hub; R=$(printf '%s' "$(stop)" | jq -r .reason)
+assert_contains "after a failed rotation the hub's ask names why" "$R" "the clear did not take effect"
+printf '2026-12-22T00:01:00Z given hub (the session hook put the pickup line in context; nothing says a turn started)\n' >> "$H/$T_HUB/rotate.log"; rm -f "$MARK"; hub; R=$(printf '%s' "$(stop)" | jq -r .reason)
+case "$R" in *"did not take effect"*) bad "a failure the given line put right is still named" ;; *"hh-hub rotate"*) ok "...and not after a given line, the ask still made" ;; *) bad "not asked after a given line: $R" ;; esac
+rm -f "$H/$T_HUB/rotate.log" "$MARK"
 # the hub from a folder below its root
 mkdir -p "$H/sub"; rm -f "$MARK"; hub; out=$(WORK="$H/sub" stop); assert_eq "the hub started in a folder below its root is found" "$(printf '%s' "$out" | jq -r .decision)" "block"
 rm -f "$MARK"

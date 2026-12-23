@@ -124,4 +124,9 @@ printf '2026-12-22T00:00:00Z FAILED implementer the clear did not take effect\n'
 case "$(asked)" in *"the clear did not take effect"*) ok "after a failed rotation the ask names why" ;; *) bad "the failure is not named" ;; esac
 printf '2026-12-22T00:01:00Z rotated implementer 55%% -> 5%%\n' >> "$r/$T_STATE/rotate.log"; rm -f "$r/$T_STATE/team/implementer/rotate-asked.json"
 case "$(asked)" in *"did not take effect"*) bad "a failure that a later rotation put right is still named" ;; '') bad "not asked" ;; *) ok "...and not once a later rotation worked" ;; esac
+# the session hook's own line: the failure before it is put right, but it is no confirmed rotation; a later exit 10 stands behind it
+printf '2026-12-22T00:02:00Z FAILED implementer the clear did not take effect\n2026-12-22T00:03:00Z given implementer (the session hook put the pickup line in context; nothing says a turn started)\n' > "$r/$T_STATE/rotate.log"; rm -f "$r/$T_STATE/team/implementer/rotate-asked.json"
+case "$(asked)" in *"did not take effect"*) bad "a failure the given line put right is still named" ;; '') bad "not asked after a given line: the session is left silent" ;; *) ok "after a given line it asks, naming no failure" ;; esac
+printf '2026-12-22T00:04:00Z not-rotated implementer cleared since it was asked for (nothing sent)\n' >> "$r/$T_STATE/rotate.log"; rm -f "$r/$T_STATE/team/implementer/rotate-asked.json"
+case "$(asked)" in *"did not take effect"*) bad "a later refusal brings the old failure back" ;; '') bad "not asked" ;; *) ok "...and still so with an exit 10 line after it" ;; esac
 t_done

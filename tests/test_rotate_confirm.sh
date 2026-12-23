@@ -81,10 +81,21 @@ wait $a
 assert_eq "the rotation does not clear it again" "$(cat "$T_TMP/xhand.rc")" "10"
 assert_eq "the cleared session gets its pickup line, once in all (typed:hook)" "$(( $(typed xhand) + $(given xhand) ))" "1"
 
+echo "-- the team's own orchestrator is told of no GO"
+spawn own session
+jq --arg t "$(hh_lstart "$(member own pane_pid)")" '(.agents[] | select(.name == "own")) |= (.claude_pid = .pane_pid | .claude_started = $t)' $T_STATE/team.json > $T_STATE/team.json.n && mv $T_STATE/team.json.n $T_STATE/team.json
+( hh-rotate own --still 6 --settle 1 --max 30 >"$T_TMP/own.out" 2>&1; echo $? > "$T_TMP/own.rc" ) & a=$!; sleep 2
+jq '.sessionId = "own2"' "$CFG/sessions/$(cpid own).json" > "$T_TMP/rec.n" && cp "$T_TMP/rec.n" "$CFG/sessions/$(cpid own).json"
+wait $a
+assert_eq "its rotation also ends with exit 10" "$(cat "$T_TMP/own.rc")" "10"
+case "$(cat "$T_TMP/own.out")" in *"waits for its GO"*) bad "the orchestrator is said to wait for a GO" ;; *) ok "...and no GO is spoken of" ;; esac
+jq '(.agents[] | select(.name == "own")) |= del(.claude_pid, .claude_started)' $T_STATE/team.json > $T_STATE/team.json.n && mv $T_STATE/team.json.n $T_STATE/team.json
+
 echo "-- the first /clear lands while the second rotation still waits"
 spawn xlate clearlate; echo 14 > "$CFG/clear-after"
 rot xlate --max 6; assert_status "the first fails" $? 8
-hh-rotate xlate --still 12 --settle 1 --max 40 >/dev/null 2>&1; assert_status "the second does not clear again" $? 10
+e=$(hh-rotate xlate --still 12 --settle 1 --max 40 2>&1); assert_status "the second does not clear again" $? 10
+assert_contains "...and says the agent waits for its GO" "$e" "waits for its GO"
 assert_eq "one pickup line in all" "$(( $(typed xlate) + $(given xlate) ))" "1"
 
 echo "-- the pickup line is not received"
@@ -105,6 +116,8 @@ spawn slow clearlate; echo 20 > "$CFG/clear-after"
 rot slow --max 8; assert_status "it fails when the wait ends" $? 8
 i=0; while [ "$(given slow)" = 0 ] && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
 assert_eq "the session then gets its pickup line from the session hook, once" "$(given slow)" "1"
+assert_contains "...the log says it was given" "$(log | tail -1)" " given slow ("
+assert_eq "...and never as rotated" "$(log | grep -c ' rotated slow')" "0"
 echo 0 > "$CFG/clear-after"; hh_tmux send-keys -t "$(paneof slow)" -l /clear; hh_tmux send-keys -t "$(paneof slow)" Enter; sleep 3
 assert_eq "a clear typed by hand afterwards gets nothing new" "$(given slow)" "1"
 spawn hand session; hh_tmux send-keys -t "$(paneof hand)" -l /clear; hh_tmux send-keys -t "$(paneof hand)" Enter; sleep 3

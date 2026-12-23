@@ -39,7 +39,7 @@ assert_eq "the /clear did not take effect: still owed" "$(ending no-clear)" "8:o
 assert_eq "the hook gave it and the wait then ends busy: nothing more is owed" "$(ending given-busy)" "1:nothing"
 assert_eq "the hook gave it and the wait then ends on a dialog: nothing more is owed" "$(ending given-dialog)" "5:nothing"
 
-echo "-- the hub's hook: the line a rotation would type, and the log says it was given"
+echo "-- the hub's hook: the line a rotation would type, and the log says it was given, not that a rotation was confirmed"
 H="$T_TMP/work"; mkdir -p "$H"; H=$(cd "$H" && pwd -P); P="$H/$T_HUB"
 (cd "$H" && hh-hub init >/dev/null)
 mkdir -p "$H/$T_STATE/$T_CUSTOM/rules"; chmod 755 "$H/$T_STATE" "$H/$T_STATE/$T_CUSTOM" "$H/$T_STATE/$T_CUSTOM/rules"
@@ -52,7 +52,11 @@ CL
 jq -nc '{name:"hub"}' > "$P/hub.json"
 out=$(cd "$H" && env -u HH_PROJECT bash "$T_TMP/cl/claude" "$H" "$P" 2>/dev/null)
 assert_contains "the owner's own pickup line" "$out" "CUSTOM-PICKUP hub"
-assert_contains "the failed rotation is no longer the last word" "$(tail -1 "$P/rotate.log")" "rotated hub"
+assert_contains "the failed rotation is no longer the last word" "$(tail -1 "$P/rotate.log")" " given hub ("
+assert_contains "...which says what is not known" "$(tail -1 "$P/rotate.log")" "nothing says a turn started"
+assert_eq "...and never the word of a confirmed rotation" "$(grep -c ' rotated hub' "$P/rotate.log")" "0"
+assert_contains "hh-hub context shows it" "$(cd "$H" && env -u HH_PROJECT hh-hub context 2>&1)" "last rotate: "
+assert_contains "...with its word" "$(cd "$H" && env -u HH_PROJECT hh-hub context 2>&1)" " given hub ("
 
 echo "-- options before the agent's name"
 r=$(t_repo proj); cd "$r" || exit 2; echo role > "$T_TMP/impl.md"; echo rules > "$T_TMP/RULES.md"
