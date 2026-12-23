@@ -21,7 +21,7 @@ CONSTRAINTS
 - Worktree/branch: <own worktree path and branch, or read-only>
 - Files: <what may be touched, what may not>
 - Commits: <--style <S> (userConfig commit_style), --attribution <allow|deny> (hh-settings allow_attribution); no push>
-- Heavy jobs: through hh-slot; paid steps only on the owner's word (state any price)
+- Heavy jobs: through hh-slot; paid steps only on the owner's word (state price and stop, RULES.md)
 - Rules: .hivehouse/team/<agent>/RULES.md and your role file beside it
 
 REPORT BACK

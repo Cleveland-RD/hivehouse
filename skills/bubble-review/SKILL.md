@@ -62,4 +62,5 @@ Every REQUIRED and SHOULD also carries a **kind**: a few words naming the mistak
 When the request lists kinds already in the project's `guards.md`, use those exact words for a matching mistake rather
 than coining a near-synonym. A NOTE needs none.
 
-Then what you did not run and why (unrun checks are never implied). FAIL if any REQUIRED exists.
+Then what you did not run and why (unrun checks are never implied). A PASS adds what the reviewer role's "Finishing a
+review" asks of one. FAIL if any REQUIRED exists.

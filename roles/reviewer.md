@@ -36,4 +36,6 @@ file first.
 (blocks landing), SHOULD (fix soon), NOTE (information), each with file:line and the evidence. Every REQUIRED and SHOULD
 also carries a **kind**: a few words naming the mistake, not the line (`unscoped query`, `swallowed error`), written the
 same way every time the same mistake recurs, so the orchestrator can count repeats. When the request lists kinds already in the
-project's `guards.md`, use those exact words for a matching mistake rather than coining a near-synonym. Then what you did not run and why. Update your handoff.
+project's `guards.md`, use those exact words for a matching mistake rather than coining a near-synonym. Then what you did not run and why. A PASS also says what
+the check could not see, even where it ran, and names any case set aside: a PASS read as covering more than it did stops
+the next look. Update your handoff.

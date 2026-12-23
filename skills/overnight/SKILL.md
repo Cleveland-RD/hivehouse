@@ -66,7 +66,7 @@ branch_prefix option (`${user_config.branch_prefix}`) is empty, ask for the pref
 ## 2. Write the queue
 
 Write `.hivehouse/overnight-queue.md`: each item with its done condition; each branch name a work tree will be made
-with (the project's standard, else `<branch_prefix>/<short-description>`); each paid step with its price; what may be
+with (the project's standard, else `<branch_prefix>/<short-description>`); each paid step with its price and stop (the rules, "Paid and outward steps"); what may be
 pushed, naming what CI runs on that push (deploys, migrations), since a push that deploys is an outward step; and the
 morning-report template from `${CLAUDE_SKILL_DIR}/morning-report.md`. Show it to the owner and take their OK.
 
