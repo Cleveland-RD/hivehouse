@@ -43,6 +43,10 @@ assert_contains "a heading that goes on after START HERE is found, and only the 
 assert_eq "...inside the caps: exit 0" "$RC" "0"
 printf '```\n## START HERE\nan example\n```\n## START HERE\n~~~~\n## not a heading\n~~~\nstill fenced\n~~~~\nlast\n## Log\ny\n' > fence.md; tidy handoff fence.md
 assert_contains "a '## ' line inside a code fence ends nothing and starts nothing" "$OUT" "START HERE $(sed -n '5,11p' fence.md | wc -c | tr -d ' ') of 12288"
+printf '## Rules first\nr\n## START HERE\nabc\n## Log\nz\n' > later.md; tidy handoff later.md
+assert_contains "a '## ' heading before START HERE: the block is still found" "$OUT" "START HERE 18 of 12288"
+printf '```x``` is inline\n## START HERE\nabc\n## Log\n' > inline.md; tidy handoff inline.md
+assert_contains "a line that only starts with three backticks and closes them is no fence" "$OUT" "START HERE 18 of 12288"
 printf '## START HERE\nabc' > nonl.md; tidy handoff nonl.md
 assert_contains "no newline at the end: the bytes there are" "$OUT" "START HERE 17 of 12288"
 printf '## START HERE\r\nabc\r\n## Log\r\nz\r\n' > crlf.md; tidy handoff crlf.md
@@ -83,7 +87,7 @@ assert_eq "...exit 1" "$RC" "1"
 tidy budget small.md gone.md
 assert_eq "budget: a missing file: exit 2" "$RC" "2"
 assert_contains "...named" "$OUT" "gone.md: missing"
-assert_eq "hh-tidy changed nothing" "$(ls | tr '\n' ' ')" "at.md big.md crlf.md fence.md full.md mb.md none.md nonl.md over.md rest.md sh.md small.md two.md under.md wh.md "
+assert_eq "hh-tidy changed nothing" "$(ls | tr '\n' ' ')" "at.md big.md crlf.md fence.md full.md inline.md later.md mb.md none.md nonl.md over.md rest.md sh.md small.md two.md under.md wh.md "
 
 # ---- the away hook lets a session run it ----
 mkdir -p "$T_TMP/hub/$T_HUB"
@@ -99,6 +103,7 @@ for w in "hh-tidy handoff" "hh-tidy budget" '"superseded by <id>"' "archive/<YYY
     "only after the owner has seen the whole list and said yes" "Never delete anything" \
     "write the older log lines to the archive file, read it back and compare, and only then rewrite the handoff" \
     "only the handoff of the session this runs in" "For another live agent, list the file and ask that agent to do it" \
+    "The archive file is added to, never overwritten" "a second tidy on the same day puts its lines after the first ones" \
     "check that the source is gone and the target is there" "can exit 0 when it moved nothing" "No link is moved or followed" \
     "search for what names it" "is not stale" "the reason for each file, not only its age" \
     "While the owner is away" "hand the list to the hub and change nothing" \
