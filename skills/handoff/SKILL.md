@@ -90,8 +90,8 @@ When the orchestrator (or your own check) says the context is at `${user_config.
   `.hivehouse/rotate.log`. Only exit 0 is a confirmed rotation. After exit 0, and after exit 10,
   the agent waits for its GO: send it. Exit 8: the clear did not take
   effect, no line was typed (the session gets it from the session hook if the clear runs later). Exit 9: the line was
-  typed once and is not seen: look at the pane, do not type it again blindly. Exit 4: a rotation of that agent is
-  already pending. Exit 10: the session was cleared since you asked. A "given" line in the log: the session
+  typed once and is not seen: look at the pane, do not type it again blindly. Exit 4: a rotation or a close of that agent, or the
+  watcher's continue line into it, is already pending. Exit 10: the session was cleared since you asked. A "given" line in the log: the session
   hook put the pickup line in the cleared session's context and nothing says a turn started, so send the GO then too. A line in the log ending "(unconfirmed)" means
   Claude Code's record could not be read, so only the screen was judged.
 - For itself: update its own block, then `hh-self-rotate <orchestrator agent name>` as the last act of the turn. It

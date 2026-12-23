@@ -1,9 +1,10 @@
 # The watcher (`hh-watch`)
 
 `hh-watch` looks for teams that may have stalled and lists what it saw. It uses no model, is not installed anywhere and
-is off until you run it. It **stops nothing**, and unless you switch on the one line below it types nothing and edits no
-file but its own `watch.json`: a line typed into a pane is recorded by Claude Code as yours, and a script never speaks as
-you. Somebody reads the list and decides.
+is off until you run it. It **stops nothing**, and unless you switch on the one line below it types nothing: a line typed
+into a pane is recorded by Claude Code as yours, and a script never speaks as you. It writes only its own files:
+`watch.json`, and `watch.lock` while a pass runs (with the line on, also `team/<agent>/continued.json`, and that agent's
+`rotate.lock` while it types). Somebody reads the list and decides.
 
 ## Running it
 

@@ -1280,7 +1280,7 @@ type)
   echo "$tpane" ;;
 
 close)
-  # ends the project's orchestrator session: the same refusals and the same detached copy as hh-self-close
+  # ends the project's orchestrator session: the same refusals and the same background copy as hh-self-close
   name="${1:-}"; [ -n "$name" ] || hh_die 64 "$USAGE"; shift
   still=15; max=900
   while [ $# -gt 0 ]; do

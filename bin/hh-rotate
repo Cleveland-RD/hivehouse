@@ -3,8 +3,8 @@
 # hh-rotate <agent> [--still 15] [--max 900] [--settle 8]
 # Exit: 0 rotated, 1 the pane never went idle (nothing sent), 2 no such agent or project, or its pane is gone, 3 .hivehouse tracked,
 # 5 a dialog needs a person (nothing typed), 6 the pane is no longer the agent that was recorded (nothing typed), 8 the /clear did not take
-# effect (no pickup line typed), 9 the pickup line was typed once and the fresh session does not show it, 64 usage, 4 a rotation of this agent is
-# already pending, 10 its session was cleared since this one was asked for (nothing sent). Every outcome but a
+# effect (no pickup line typed), 9 the pickup line was typed once and the fresh session does not show it, 64 usage, 4 a rotation, a close or the watcher's
+# continue line already holds this agent, 10 its session was cleared since this one was asked for (nothing sent). Every outcome but a
 # rotation is logged to .hivehouse/rotate.log, 8 and 9 as "FAILED <agent> <why>"; a rotation nothing could confirm says "(unconfirmed)". A line the session hook
 # put in context later is logged "given". After exit 0 and 10 the agent waits for its GO, and is said to.
 set -u

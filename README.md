@@ -46,7 +46,8 @@ Then everything else it does outside its own files:
 - bash (the macOS 3.2 is enough), jq, perl and shasum (both ship with macOS)
 - ssh and rsync, for remote runs
 - Claude Code ≥ 2.1.291 (the hub's screen is a function-hooks module, `hooks/hub.tsx`, named under `modules` in
-  `hooks/hooks.json`; built and tested on 2.1.291)
+  `hooks/hooks.json`; built and tested on 2.1.291). The `remote_control` option needs a version with the
+  `--remote-control` flag: 2.1.352 has it, older ones are not checked
 
 The idle check reads the Claude Code terminal UI (the prompt box and the dialog wording), checked against 2.1.x. What it
 looks for is in one place, `hh_pane_dialog_up`, `HH_DIALOG_FOOTER` and `hh_pane_idle_text` in `bin/hh-lib.sh`; update it there when a release

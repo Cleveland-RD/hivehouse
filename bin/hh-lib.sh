@@ -611,7 +611,7 @@ hh_rotate_lock() {  # hh_rotate_lock <project root> <agent>: taken for this proc
   local l="$1/$HH_STATE_DIR/team/$2/rotate.lock"
   hh_lock_try "$l" "$(hh_holder_json $$)" && return 0
   printf '%s pending %s (nothing sent)\n' "$(hh_now)" "$2" >> "$1/$HH_STATE_DIR/rotate.log"
-  hh_die 4 "a rotation of $2 is already pending (process $(hh_json_get "$l/holder.json" .pid)): nothing was started"
+  hh_die 4 "a rotation, a close or the watcher's continue line is already pending for $2 (process $(hh_json_get "$l/holder.json" .pid)): nothing was started"
 }
 # Who types the pickup line after a clear. A rotation leaves a note, the Claude pid it is for, while its pickup line is owed by
 # somebody else than itself: from its start until it types its own /clear, and again after it has failed. A
@@ -1250,7 +1250,7 @@ hh_is_branch_name() {  # hh_is_branch_name <name>: 0 when it is one
 
 # The branch_pattern option, off by default: empty, a new branch (hh-spawn, hh-remote-sync start-agent) is checked against no pattern. Set,
 # it matches that bash extended regular expression, taken as written, in the C locale; a pattern bash cannot read is refused, never read as
-# matching, and so is an option that cannot be read. --base and the branch an agent already has (--respawn, or a new agent on a work tree that
+# matching, and so is an option that cannot be read (a settings.json that is not valid JSON counts as not set, as for every option). --base and the branch an agent already has (--respawn, or a new agent on a work tree that
 # is there) are not checked: existing branches are not renamed. The exception is a remote start-agent, which cannot see the host's work tree
 # before it calls and so always checks.
 hh_check_new_branch() {  # hh_check_new_branch <branch>: exits 4 when a pattern is set and it does not match

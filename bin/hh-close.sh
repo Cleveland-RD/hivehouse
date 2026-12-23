@@ -117,7 +117,7 @@ hh_close_check() {
     done 4<<< "$members"
     for l in "$r/$HH_STATE_DIR"/team/*/rotate.lock; do
       [ -d "$l" ] && ! hh_lock_stale "$l" && [ "$(hh_json_get "$l/holder.json" .pid)" != "${HH_CLOSE_ME:-$$}" ] || continue
-      a=${l%/rotate.lock}; hh_close_no 4 "a rotation of ${a##*/} is pending"; return
+      a=${l%/rotate.lock}; hh_close_no 4 "a rotation of ${a##*/}, or the watcher's continue line into it, is pending"; return
     done
   done 3< <(hh_team_roots "$home")
   # /exit while a background command runs opens a dialog instead of ending the session (seen in 2.1.356), and closing answers none
@@ -133,7 +133,7 @@ hh_close_start() {
   [ -z "$(git -C "$root" ls-files -- "$HH_STATE_DIR" 2>/dev/null)" ] || hh_die 3 "files under $HH_STATE_DIR/ are tracked by git; untrack them before using hivehouse here"
   mkdir -p "$root/$HH_STATE_DIR/team/$name" || exit 1
   lock="$root/$HH_STATE_DIR/team/$name/rotate.lock"
-  hh_lock_try "$lock" "$(hh_holder_json $$)" || hh_die 4 "a close or a rotation of $name is already pending (process $(hh_json_get "$lock/holder.json" .pid)): nothing was started"
+  hh_lock_try "$lock" "$(hh_holder_json $$)" || hh_die 4 "a close, a rotation or the watcher's continue line is already pending for $name (process $(hh_json_get "$lock/holder.json" .pid)): nothing was started"
   hh_close_check "$root" "$name" "${5:-}" "${6:-}"; rc=$?
   [ "$rc" -eq 0 ] || { hh_lock_release "$lock" $$; hh_die "$rc" "$HH_CLOSE_WHY; nothing was typed"; }
   [ "$HH_CLOSE_UNCHECKED" = 0 ] || echo "$HH_PREFIX: no hub lists this project, so no hub task was checked"
