@@ -32,7 +32,7 @@ out=$(spawn locked 2>&1); rc=$?
 assert_eq "a locked team.json: spawn exits 1" "$rc" "1"
 assert_contains "...saying it could not record the agent" "$out" "could not record locked in team.json"
 [ "$(jq -r '[.agents[] | select(.name == "locked")] | length' $T_STATE/team.json)" = 0 ] && ok "...and nothing was recorded" || bad "locked was recorded"
-rm -rf "$r/$T_STATE/team.json.lock"; kill "$lp" 2>/dev/null
+rm -rf "${r:?}/${T_STATE:?}/team.json.lock"; kill "$lp" 2>/dev/null
 assert_eq "team.json pane" "$(jq -r '.agents[0].pane' $T_STATE/team.json)" "$pane"
 screen=$(hh_tmux capture-pane -p -J -S - -t "$pane")
 assert_contains "named for project and agent" "$screen" "ARGV: proj-impl"
