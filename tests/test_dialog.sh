@@ -270,6 +270,16 @@ q=$(box '⏺ done' '  ───────────────────�
 q=$(box '⏺ ────────────────────────' '  A new question' '  ❯ 1. Yes' '  press y to choose' | idle); assert_eq "...and with the rule on the reply's own line" "$q" "0"
 q=$( (cat "$F/33-quoted-reply-fenced.ansi" "$F/10-ask-single.ansi") | hh_dialog_parse)
 assert_eq "a quoted one with a real dialog below it: the lower one is read" "$(j "$q" .fingerprint)" "$(j "$(dlg 10-ask-single)" .fingerprint)"
+# the other way round: a real picker above an empty box, under a reply that ends in a quote or holds an indented rule. The walk ends
+# at the picker's own rule and never goes on to the reply
+RULE_LINE='^(?:\e\[[0-9;]*m)*(?:\xe2\x94\x80){4,}'
+picker() { perl -ne '$s ||= /'"$RULE_LINE"'/; print if $s' "$F/18-single-after-digit-2.ansi"; }   # screen 18 from its top rule down
+quoted() { perl -ne '$s ||= /Note first/; next unless $s; print; last if /enter to select/' "$F/33-quoted-reply-fenced.ansi"; }
+assert_eq "(the quote is there, to its footer)" "$(quoted | grep -c 'Which colour\|enter to select')" "2"
+q=$( (quoted; picker) | idle); assert_eq "a real picker under a reply that ends in a quoted dialog is a dialog" "$q" "3"
+assert_eq "...and it is the one read" "$(j "$( (quoted; picker) | hh_dialog_parse)" .fingerprint)" "$(j "$(dlg 18-single-after-digit-2)" .fingerprint)"
+q=$( (printf '%s\n' '⏺ done' '  ────────' '  more text'; picker) | idle); assert_eq "...and under a plain reply that holds an indented rule" "$q" "3"
+never0 "$( (printf '%s\n' '⏺ done' '  some more of the reply'; picker | tail -n +2) | idle)" "a real picker whose top rule is gone, drawn right under a reply"
 # what cannot be told from a drawing nobody knows stays not idle
 never0 "$(box '⏺ done' '  Pick' '  ❯ 1. Yes' '  enter to select · esc to cancel' | idle)" "an indented cursor row and footer with no rule at all"
 never0 "$(box '  ────────────────────────' '  Which colour?' '  ❯ 1. Blue' '  enter to select · esc to cancel' | idle)" "the same quote with the reply's start scrolled off"
