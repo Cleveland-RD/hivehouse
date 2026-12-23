@@ -69,7 +69,9 @@ async function refresh($: EngineInterface): Promise<void> {
     }
     await update($, view, () => next)
   } catch (err) {
-    const error = err instanceof Error ? err.message : String(err)
+    const said = err instanceof Error ? err.message : String(err)
+    // a timeout is a busy machine, not a fault: the last reading stays, under its own time
+    const error = /still running after \d+ms/.test(said) ? 'hh-hub was slow to answer; the screen reads again shortly' : said
     await update($, view, v => ({ ...(v ?? EMPTY), error, updatedAt: v?.updatedAt ?? 0 }))
   }
 }
