@@ -93,6 +93,7 @@ done
 export HH_FAKE_LOG="$T_TMP/ssh.log"
 remote() { : > "$HH_FAKE_LOG"; OUT=$(hh-remote-sync start-agent testhost /srv/proj impl --model m --effort low --mode auto --worktree /srv/wt --branch "$1" --base main 2>&1); RC=$?; }
 opts
+hh-remote-sync check testhost --min-gb 0 --plugin-version 0.1.0 >/dev/null 2>&1; assert_status "remote: the host passes its check" $? 0
 remote feature/ABC-123
 case "$OUT" in *branch_pattern*) bad "remote: refused with no pattern set: $OUT" ;; *) ok "remote: no pattern set, no refusal" ;; esac
 [ -s "$HH_FAKE_LOG" ] && ok "...and the host is called" || bad "the host was not called: $OUT"
@@ -112,7 +113,6 @@ assert_contains "remote: an invalid pattern is refused in words" "$OUT" "not a v
 opts
 rr=$(t_repo remote-agent); mkdir -p "$rr/$T_STATE/team/impl1" "$T_TMP/remote-home"
 echo role > "$rr/$T_STATE/team/impl1/role.md"; echo rules > "$rr/$T_STATE/team/impl1/RULES.md"
-hh-remote-sync check testhost --min-gb 0 --plugin-version 0.1.0 >/dev/null 2>&1; assert_status "remote: the host passes its check" $? 0
 OUT=$(HOME="$T_TMP/remote-home" SHELL=/bin/bash hh-remote-sync start-agent testhost "$rr" impl1 --model m --effort low --mode auto --worktree "$T_TMP/wt-remote" --branch feature/ABC-123 --base main 2>&1); assert_status "remote: an agent on feature/ABC-123 is started" $? 0
 assert_eq "...its work tree is on that branch" "$(git -C "$T_TMP/wt-remote" rev-parse --abbrev-ref HEAD 2>&1)" "feature/ABC-123"
 pane=$(printf '%s\n' "$OUT" | grep -E '^%[0-9]+$' | tail -1)
