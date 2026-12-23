@@ -80,6 +80,7 @@ for FORM in self hub; do
   stopped "a dialog above an empty prompt box is never typed into" "dialog"
   reset busy; MAX=3 close
   stopped "a pane that never goes idle" "never went idle"
+  assert_contains "...and the log says what the last look showed" "$(log)" "no empty prompt"
 
   echo "-- $FORM: one close at a time"
   reset gated-exits; close; assert_status "$FORM: the first" $? 0

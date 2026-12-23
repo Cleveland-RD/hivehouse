@@ -108,6 +108,8 @@ const DIALOGS: Record<string, unknown> = {
     ],
   },
 }
+const SLOW = { on: false, broken: false }
+const NO_PROJECTS = { on: false }
 const AWAY = { on: false, ended: false, refused: '', since: '2026-10-05T10:00:00Z' }
 const ANSWER = { code: 0, stdout: '{"answered":true,"session":"rev","choice":"1","option":"Yes","dialog_gone":true}', stderr: '' }
 const TOASTS: string[] = []
@@ -143,11 +145,13 @@ function world(on: On, runs: string[][], opened: string[] = [], commands: string
     if (e.path.endsWith('/new.md')) return { deny: 'ENOENT: no such file or directory' }
     return { value: { kind: 'file', size: 0, mtimeMs: 0, isLink: false, realPath: e.path } }
   })
-  on('fs.read', async (_$, e) => (e.path === `${ROOT}/${HUB_DIR}/projects.json` ? { value: JSON.stringify(PROJECTS) } : { deny: 'ENOENT' }))
+  on('fs.read', async (_$, e) => (e.path === `${ROOT}/${HUB_DIR}/projects.json` && !NO_PROJECTS.on ? { value: JSON.stringify(PROJECTS) } : { deny: 'ENOENT' }))
   on('process.run', async (_$, e) => {
     runs.push([...e.argv])
     const sub = e.argv[1]
     if (sub === 'status') {
+      if (SLOW.on) return { deny: 'aborted: still running after 30000ms' } as never
+      if (SLOW.broken) return ran(1, '', `${PREFIX}: the ledger is broken`)
       const base = AWAY.on ? { ...STATUS.hub, away: { until: NOW / 1000 + 5 * 3600, since: AWAY.since } } : AWAY.ended ? { ...STATUS.hub, last_away: { since: AWAY.since, until: NOW / 1000 - 3600 } } : STATUS.hub
       const hub = AWAY.refused ? { ...base, away_refused: AWAY.refused } : base
       const projects = EXTRA_AGENTS.length ? STATUS.projects.map(p => (p.name === 'app' ? { ...p, agents: [...p.agents, ...EXTRA_AGENTS] } : p)) : STATUS.projects
@@ -194,8 +198,13 @@ test('the hub keeps off the projects, and off nothing else', async ($, on) => {
   expect((await write(`${ROOT}/${HUB_DIR}/memory/new.md`)).deny).toBeUndefined()
   expect((await write(`${ROOT}/back/new.md`)).deny).toContain('the hub never changes a project')
   // anything else in the work folder, and a project's folder outside it
-  expect((await write(`${ROOT}/notes.txt`)).deny).toContain('the hub never changes a project')
+  // a path in the work folder that is in no project: not an orchestrator's to change, and the hub is told where it may write
+  const loose = (await write(`${ROOT}/notes.txt`)).deny
+  expect(loose).toContain(`${HUB_DIR}/`)
+  expect(loose).not.toContain('orchestrator')
   expect((await write('/elsewhere/tri/a.ts')).deny).toContain('the hub never changes a project')
+  // a link in the work folder that leads into a project is that project's
+  expect((await write(`${ROOT}/${HUB_DIR}/memory/link.md`)).deny).toContain('the hub never changes a project')
   // Claude Code's own memory and plans, and scratch files, are the session's, not a project's
   expect((await write('/home/u/.claude/projects/-work/memory/MEMORY.md')).deny).toBeUndefined()
   expect((await write('/tmp/scratch/notes.md')).deny).toBeUndefined()
@@ -593,5 +602,91 @@ test('a question that takes several answers offers Esc only, and says to answer 
     await ui.unmount()
   } finally {
     DIALOGS['app rev'] = was
+  }
+})
+
+test('a slow hh-hub keeps the last reading and is said in plain words', async ($, on) => {
+  const runs: string[][] = []
+  const clock = mock.clock(on, { now: NOW })
+  mock.env(on, { HOME: '/home' })
+  world(on, runs, [], [])
+  try {
+    await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+    await clock.settle()
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    SLOW.on = true
+    await clock.advance(20_000)
+    expect(await ui.find({ type: 'Text', text: /hh-hub was slow to answer/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /aborted|30000ms/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: 'APP' })).toBeDefined()
+    await ui.unmount()
+  } finally {
+    SLOW.on = false
+  }
+})
+
+test('while away, and until seen, a project counts what was done since the owner left', async ($, on) => {
+  const runs: string[][] = []
+  const clock = mock.clock(on, { now: NOW })
+  mock.env(on, { HOME: '/home' })
+  world(on, runs, [], [])
+  const was = AWAY.since
+  // done before midnight of the evening the owner left: no longer today by the calendar
+  TASKS.push({ id: 'app-9', project: 'app', asked: '2026-10-03T11:00:00Z', state: 'done', updated: '2026-10-03T23:00:00Z', last_note: null, needs_owner: false })
+  AWAY.on = true
+  AWAY.since = '2026-10-03T18:00:00Z'
+  try {
+    await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+    await clock.settle()
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /1 done since you left/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /done today/ })).toBeUndefined()
+    // the owner is back and has not pressed Seen: still counted from when they left
+    AWAY.on = false
+    AWAY.ended = true
+    await clock.advance(20_000)
+    expect(await ui.find({ type: 'Text', text: /1 done since you left/ })).toBeDefined()
+    await ui.press({ key: 'seen-away' })
+    expect(await ui.find({ type: 'Text', text: /done since you left/ })).toBeUndefined()
+    await ui.unmount()
+  } finally {
+    TASKS.pop()
+    AWAY.on = false
+    AWAY.ended = false
+    AWAY.since = was
+  }
+})
+
+test('a list of projects that cannot be read still refuses, and claims nothing about the path', async ($, on) => {
+  world(on, [])
+  NO_PROJECTS.on = true
+  try {
+    const deny = (await $.tool.call({ tool: 'Write', tool_use_id: 't', file_path: `${ROOT}/notes.txt`, content: 'x' } as never)).deny
+    expect(deny).toBeDefined()
+    expect(deny).not.toContain('no project')
+  } finally {
+    NO_PROJECTS.on = false
+  }
+})
+
+test('a slow first reading is said, and any other failure stays the error it is', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.env(on, { HOME: '/home' })
+  world(on, [])
+  SLOW.on = true
+  try {
+    await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+    await clock.settle()
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /hh-hub was slow to answer/ })).toBeDefined()
+    SLOW.on = false
+    SLOW.broken = true
+    await clock.advance(20_000)
+    expect(await ui.find({ type: 'Text', text: /the ledger is broken/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /was slow/ })).toBeUndefined()
+    await ui.unmount()
+  } finally {
+    SLOW.on = false
+    SLOW.broken = false
   }
 })

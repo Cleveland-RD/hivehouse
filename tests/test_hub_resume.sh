@@ -90,6 +90,13 @@ cp "$HJ" "$T_TMP/hub.third"
 claude_in 1 s1 resume-clear; CLEARED_PID=$CL
 assert_eq "after its own /clear the record holds the new session id" "$(field session_id)" "s3"
 assert_eq "...of the same Claude" "$(field claude_pid)" "$CLEARED_PID"
+assert_contains "...and the start line hh-hub back prints resumes that conversation, not the one before the clear" "$(hub back 2>&1)" "--resume s3"
+jq -nc --argjson p "$CLEARED_PID" '{pid:$p, sessionId:"s3", name:"hub"}' > "$CLAUDE_CONFIG_DIR/sessions/$CLEARED_PID.json"
+jq '.session_id = "s1"' "$HJ" > "$HJ.n" && mv "$HJ.n" "$HJ"
+assert_contains "...the live session's record wins over an id hub.json kept, were the hook not to run" "$(hub back 2>&1)" "--resume s3"
+jq '.session_id = "s3"' "$HJ" > "$HJ.n" && mv "$HJ.n" "$HJ"
+rm -f "$CLAUDE_CONFIG_DIR/sessions/$CLEARED_PID.json"
+assert_eq "...one reading for the three lines that name it (away, away-args, back)" "$(grep -c 'sid=$(hh_hub_session "$root")' "$HH_REPO_ROOT/bin/hh-hub")" "3"
 claude_in 2 s2 clear; gone "$CUR2"
 assert_eq "another Claude's /clear changes nothing while the hub lives" "$(field session_id):$(field claude_pid)" "s3:$CLEARED_PID"
 gone "$CLEARED_PID"; sleep 1

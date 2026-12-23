@@ -310,10 +310,10 @@ assert_eq "...and still open" "$(hub tasks --open | grep -c "^$r1")" "1"
 hub run ru overnight "$r1" --still 2 --max-wait 10 >/dev/null 2>&1; assert_status "a task already in an overnight run is not run again" $? 4
 assert_eq "...nothing more was typed" "$(rscreen | grep -c "GOT: /$T_PLUGIN:overnight")" "1"
 hub run ru cleanup "$r1" --still 2 --max-wait 15 >/dev/null 2>&1; assert_status "run cleanup" $? 0
-assert_eq "...its fixed line" "$(rscreen | grep -c "GOT: /$T_PLUGIN:cleanup\$")" "1"
+assert_eq "...its fixed line, which names the task and its file" "$(rscreen | grep -c "GOT: /$T_PLUGIN:cleanup Task $r1: read .*/tasks/$r1\.md\. It came from the owner through .*\.\$")" "1"
 assert_eq "...the task's state" "$(hub tasks --json | jq -r --arg i "$r1" '.[] | select(.id==$i) | .state')" "cleanup"
 hub run ru cleanup "$r1" --disk --still 2 --max-wait 15 >/dev/null 2>&1; assert_status "run cleanup --disk" $? 0
-assert_eq "...its fixed line" "$(rscreen | grep -c "GOT: /$T_PLUGIN:cleanup --disk\$")" "1"
+assert_eq "...its fixed line" "$(rscreen | grep -c "GOT: /$T_PLUGIN:cleanup --disk Task $r1: read .*/tasks/$r1\.md\. It came from the owner through .*\.\$")" "1"
 # a dialog on the screen: nothing typed, and continue goes on once the owner has answered it
 r2=$(idof "$(hub task ru --text "Second")"); ru_pane dialoganswer
 hub run ru overnight "$r2" --still 2 --max-wait 30 >/dev/null 2>"$T_TMP/r.err"; assert_status "a dialog on the orchestrator's screen" $? 5

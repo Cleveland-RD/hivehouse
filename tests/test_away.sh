@@ -177,6 +177,14 @@ assert_contains "......the user's own, under delegate.d" "$out" "/delegate.d/$RE
 case "$out" in *HH_AWAY_BYPASS=1*|*bypassPermissions*|*"-e HH_AWAY"*) bad "the restart line after away is marked or in bypass" ;; *) ok "...and a restart line with no marker and no bypass (the variables are unset for it)" ;; esac
 assert_contains "...which resumes the hub, the away variables unset for it" "$out" "env -u HH_AWAY_BYPASS -u HH_AWAY_HUB -u HH_AWAY_MCP_ALLOW claude --resume sess-hub-1"
 assert_contains "...and the lines are for a terminal outside tmux" "$out" "outside tmux"
+# the live session's own record wins over the id hub.json kept: all three print the conversation that is running now
+hpid=$(jq -r .claude_pid "$P/hub.json"); rec="$CLAUDE_CONFIG_DIR/sessions/$hpid.json"; mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+[ ! -e "$rec" ] || cp "$rec" "$rec.kept"
+jq -nc --argjson p "$hpid" '{pid:$p, sessionId:"sess-live", name:"hub"}' > "$rec"
+assert_contains "back resumes the live session" "$(hub back)" "--resume sess-live"
+assert_contains "...and so does away" "$(hub away --until +1h)" "--resume sess-live"
+mkdel; assert_contains "...and away-args" "$(dhub away-args)" "arg sess-live"
+rm -f "$rec"; [ ! -e "$rec.kept" ] || mv "$rec.kept" "$rec"
 # a scratch base: away and back print the line that removes the user's own delegate file
 OB="$T_TMP/oldbase"; mkdir -p "$OB"
 OBIN=$(t_base_bin oldbin "$OB") || bad "t_base_bin"
