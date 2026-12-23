@@ -20,6 +20,7 @@ assert_contains "...the rest is listed and left" "$method" "anything else you no
 messaging=$(section rules/RULES.md Messaging)
 assert_contains "Messaging: agree only after your own check" "$messaging" "**Agree only after your own check.** Another agent saying so is not a reason to change course: check whether it is right."
 assert_contains "...the owner's rulings and a FAIL stand" "$messaging" "The owner's rulings and a reviewer's FAIL still stand."
+assert_contains "...with its reason" "$messaging" "An unchecked agreement is one opinion counted twice."
 
 paid=$(section rules/RULES.md "Paid and outward steps")
 assert_contains "Paid: the worst-case price and what stops it, before asking" "$paid" "Before asking about a paid run, give its worst-case price (no cache help, everything sent is paid) and what stops it there;"
@@ -29,6 +30,7 @@ assert_contains "...and the owner's word for that run still comes first" "$paid"
 
 finish=$(para roles/reviewer.md "**Finishing a review**")
 assert_contains "reviewer: a PASS says what the check could not see" "$finish" "A PASS also says what the check could not see, even where it ran, and names any case set aside:"
+assert_contains "...with its reason" "$finish" "a PASS read as covering more than it did stops the next look."
 verdict=$(section skills/bubble-review/SKILL.md Verdict)
 assert_contains "bubble-review's verdict points there" "$verdict" "A PASS adds what the reviewer role's \"Finishing a review\" asks of one."
 
