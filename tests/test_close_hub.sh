@@ -108,6 +108,12 @@ not_found "the hub found does not list this project"
 named; hub_up; mkdir -p "$E2/$T_HUB"; cp "$HD/projects.json" "$HD/tasks.jsonl" "$E2/$T_HUB/"; running h2 "$E2" boss; hubrec "$E2" boss "$SPID"
 not_found "two hubs of that name: which one cannot be told"
 
+echo "-- hh-hub close of that project: a task opened while it waits still stops it, though no walk up finds the hub"
+reset gated-exits; hubs_gone; listing proj; rm -f "$HD/hub.json"
+(cd "$E" && hh-hub close proj --still 1 --max 20 >"$T_TMP/out" 2>&1); CRC=$?; assert_status "accepted" "$CRC" 0
+sleep 2; task proj-9 proj asked; : > "$FLAG"
+FORM=hub stopped "the task stops it" "proj-9"
+
 echo "-- the hub's name for the project is not its folder's"
 named; listing renamed; hub_up; task renamed-1 renamed asked
 refused "its tasks are counted under the hub's name for it" 4 "renamed-1"

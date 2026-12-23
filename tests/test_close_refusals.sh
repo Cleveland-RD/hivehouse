@@ -80,6 +80,22 @@ reset
 (cd "$r" && hh-self-close --detached "$r" orchestrator 1 5 >"$T_TMP/out" 2>&1); [ $? -ne 0 ] && ok "called directly it ends non-zero" || bad "a direct --detached call succeeded"
 assert_eq "...and types nothing" "$(typed)" ""
 assert_eq "...nor ends the session" "$(exits)" "0"
+(cd "$r" && hh-self-close --detached "$r" orchestrator 1 5 >/dev/null 2>&1); assert_status "there is no --detached to call: a usage error" $? 64
+# a caller that takes the orchestrator's lock for itself through the library, and brings its own empty ledger, while a task is open
+mkdir -p "$T_TMP/fake/$T_HUB"; : > "$T_TMP/fake/$T_HUB/tasks.jsonl"
+cat > "$T_TMP/forge.sh" <<'EOF'
+. "$1/bin/hh-lib.sh"
+hh_lock_try "$2/$3/team/orchestrator/rotate.lock" "$(hh_holder_json $$)" || exit 9
+exec "$1/bin/hh-self-close" --detached "$2" orchestrator 1 20 "$4" x
+EOF
+for how in "a script file" inline; do
+  reset; task proj-2 proj asked
+  if [ "$how" = inline ]; then bash -c "$(cat "$T_TMP/forge.sh")" forge "$HH_REPO_ROOT" "$r" "$T_STATE" "$T_TMP/fake" >"$T_TMP/out" 2>&1
+  else bash "$T_TMP/forge.sh" "$HH_REPO_ROOT" "$r" "$T_STATE" "$T_TMP/fake" >"$T_TMP/out" 2>&1; fi
+  [ $? -ne 0 ] && ok "a forged --detached call from $how ends non-zero" || bad "a forged --detached call from $how succeeded"
+  sleep 4; assert_eq "...types nothing" "$(typed)" ""
+  case "$(log)" in *" closed orchestrator"*) bad "...and it closed the orchestrator" ;; *) ok "...and closes nothing" ;; esac
+done
 
 echo "-- a team record that cannot be read"
 reset; printf 'not json\n' > "$WT/$T_STATE/team.json"
