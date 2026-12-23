@@ -1,1 +1,1 @@
-/{plugin}:hub You are {name}. Read {handoff} from the top: its START HERE block is your prompt.
+/{plugin}:hub You are {name}. Read {handoff} from the top: its START HERE block is your prompt. If hh-hub self says the handoff is stale or unknown, tell the owner, read that session's last messages and act on nothing old.

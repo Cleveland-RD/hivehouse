@@ -46,6 +46,9 @@ each time. That is intended.
 2. `hh-adhd`. When it prints a path, Read that file and follow it for every message to the owner.
    Then read your handoff, `.hivehouse-hub/memory/hub-handoff.md` (its START HERE block is your prompt after a rotation); when it
    is missing, make it from the template `hh-resolve hub-handoff` prints.
+   When `hh-hub self` printed `handoff: STALE:` or `handoff: unknown:`, tell the owner in your first message, run
+   `hh-hub heard` (the last 8 messages of the owner and of other sessions in the session before), and act on nothing old
+   from the handoff until you have read them.
    When `hh-hub self` says this session is not in tmux, tell the owner once: start the hub with `${CLAUDE_PLUGIN_ROOT}/bin/hh-hub start`
    (a tmux session named after the hub), or it cannot rotate itself.
    When `hub.away` is set (`hh-hub status --json`) and `CronList` lacks the beat job your handoff records, recreate the beat
@@ -268,9 +271,10 @@ used are over that window: tell the owner once, and rotate at once, since a leve
 line, "last rotate: ...", is the last rotation that did not work (never idle, a dialog, another pane, or "FAILED": the clear
 did not take effect, or the pickup line was not received): tell the owner once. When `hh-hub context` says your session is a
 background job, you cannot be typed into: update the handoff and ask the owner to type `/clear`. At or above `${user_config.rotate_at_percent}`%, which is
-the one rotation level for every session: finish what is in hand, update `.hivehouse-hub/memory/hub-handoff.md` (its START
-HERE block: who the owner is talking about, open tasks, the beat's job id, what waits on them; template: `hh-resolve
-hub-handoff`), and run `hh-hub rotate` as the last act of that turn. It returns at once, and a second one while a rotation is
+the one rotation level for every session: finish what is in hand, update `.hivehouse-hub/memory/hub-handoff.md` (rewrite its
+START HERE block whole, never append to it, at most 60 lines: the owner's last messages word for word, the open question,
+the rules the next session must follow, promises, open tasks, the beat's job id, what waits on them; template:
+`hh-resolve hub-handoff`), and run `hh-hub rotate` as the last act of that turn. It returns at once, and a second one while a rotation is
 waiting is refused and starts nothing. After your own `/clear`, or a `claude --resume` in the same pane, the session hook
 updates that record, so you need no `hh-hub self` for it. The rotation waits until your pane is idle,
 checks it is still the pane and process `hh-hub self` recorded, types `/clear`, then your pickup line (`hh-resolve

@@ -66,7 +66,10 @@ One Claude session in the owner's work folder, the folder above every project, i
   `(unconfirmed)`. A session cleared while the rotation waited is not cleared again. A clear that lands late, or by hand
   during the wait, gets the pickup line from the session hook, once. `hh-hub context` shows its level. The
   handoff template and the pickup line are `rules/hub-handoff.md` and `rules/hub-pickup.md`; a file of the same name
-  under `custom/` overrides them (see [Customise](customise.md)). A hub started outside tmux cannot rotate. One
+  under `custom/` overrides them (see [Customise](customise.md)). The template is copied once, when the hub has no
+  handoff: an existing handoff file is not rewritten by an update. At each start `hh-hub self` says when the handoff is
+  older than the last message of the owner or of another session in the conversation before, or that it cannot tell
+  (two `/clear`s with nothing said between read as that), and `hh-hub heard` prints that conversation's last 8 such messages; a `custom/` pickup line or an older handoff keeps its own words. A hub started outside tmux cannot rotate. One
   rotation is pending at a time: a second `hh-hub rotate` exits 4 and says so. The record follows the hub through its own
   `/clear` and through `claude --resume` in the same pane: the session hook rewrites it only when the recorded Claude is
   gone and the resumed one has the recorded session, tmux server, pane and pane process, runs inside that pane with no

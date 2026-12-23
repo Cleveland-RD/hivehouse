@@ -913,7 +913,7 @@ hh_hub_reseat() {  # hh_hub_reseat <hub root> <session id of this start>
   [ -n "$rpid" ] || return 1
   if hh_claude_is "$rpid" "$rstart"; then
     [ "$pid" = "$rpid" ] && [ "$(hh_json_get "$hf" .session_id)" != "$sid" ] || return 1
-    hh_hub_record "$hf" '.session_id = $sid' --arg sid "$sid"; return
+    hh_hub_record "$hf" 'if (.session_id // "") != "" then .prior_session_id = .session_id else . end | .session_id = $sid' --arg sid "$sid"; return
   fi
   [ "$(hh_json_get "$hf" .session_id)" = "$sid" ] || return 1
   pane=$(hh_json_get "$hf" .pane); ppid=$(hh_json_get "$hf" .pane_pid)
@@ -1011,15 +1011,23 @@ hh_session_state() {  # hh_session_state <pid>: "<session id><US><status><US><ki
 # socket>" and origin.body the sender's own text; a sent one is a SendMessage tool call whose "to" is a name, "uds:<socket>" or
 # "name [ref]", succeeded per toolUseResult.success. Entries of its own work are user, assistant and queued messages; the rest is
 # bookkeeping. Prints one JSON object of facts, times as epoch seconds; fails when the file cannot be read.
-#   hh_transcript_facts <file> <orchestrator's socket, or empty> <orchestrator's name, or empty> <JSON list of live sockets>
+# .heard is the last message of the person at the pane or of another session (origin human or peer, queued ones too; a queued one with no
+# origin is the person's). The hub's own start is nobody's: <pickup line> whole, the bare <command>, or <command> with that line's words
+# up to its first ": " (an older wording of the same line still counts as it). .said is the last 8 of those messages, {t, who, text}, each
+# on one line and at most 600 characters; a message of another session is its sender's own words (origin.body) when it has them.
+#   hh_transcript_facts <file> <orchestrator's socket, or empty> <orchestrator's name, or empty> <JSON list of live sockets> [<pickup line> <command>]
 hh_transcript_facts() {
-  "${HH_JQ:-jq}" -Rnc --arg sock "${2:+uds:$2}" --arg name "$3" --argjson live "${4:-[]}" --arg words "(^|[^A-Za-z])($HH_VERDICT_WORDS)([^A-Za-z]|\$)" '
+  "${HH_JQ:-jq}" -Rnc --arg sock "${2:+uds:$2}" --arg name "$3" --argjson live "${4:-[]}" --arg pick "${5:-}" --arg cmd "${6:-}" --arg words "(^|[^A-Za-z])($HH_VERDICT_WORDS)([^A-Za-z]|\$)" '
     def epoch: if type == "string" then (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // null) else null end;
     def verdict: (. // "") | tostring | split("\n")[0] // "" | test($words);
+    def own_start: . as $m | ($pick | if startswith($cmd + " ") then ltrimstr($cmd + " ") else "" end) as $pa
+      | $cmd != "" and ($m == $pick or $m == $cmd or (($m | contains("<command-name>" + $cmd + "</command-name>"))
+          and (($m | capture("<command-args>(?<a>[\\s\\S]*)</command-args>").a // "") as $a
+            | $a == "" or ($pa != "" and ($a | startswith($pa | split(": ")[0]))))));
     def to_orch: . as $t | ($sock != "" and $t == $sock) or ($name != "" and ($t == $name or ($t | startswith($name + " ["))));
     reduce (inputs as $line | ($line | select(length > 0)) | {raw: ., e: (try fromjson catch null)}) as $x
       ({lines: 0, parsed: 0, last: null, api: null, assistant: false, cleared: null, go: null, answered: false, worked: false,
-        reported: false, verdict: false, stranger: false, sworked: false, sreported: false, sends: {}};
+        reported: false, verdict: false, stranger: false, sworked: false, sreported: false, sends: {}, heard: null, said: []};
       .lines += 1
       | ($x.e) as $e
       | if ($e | type) != "object" then . else .parsed += 1
@@ -1028,6 +1036,13 @@ hh_transcript_facts() {
         | ($e.timestamp | epoch) as $t
         | if ($e.type == "user" or $e.type == "assistant" or $queued) then .last = ($t // .last)
             | .api = (if $e.isApiErrorMessage == true then {error: ($e.error // "unknown"), resets: ($e.quotaLimits.resetsAt // null)} else null end)
+          else . end
+        | (if $queued then $o.kind? // "human" elif $e.type == "user" then $o.kind? else null end) as $who
+        | if ($who == "peer" or $who == "human") and $e.isSidechain != true and $t != null then
+            ((if $queued then $e.attachment.prompt else $e.message.content end)
+              | if type == "string" then . else ([.[]? | .text? // empty] | join("")) end) as $m
+            | if $who == "human" and ($m | own_start) then . else .heard = ([.heard, $t] | max)
+                | .said = ((.said + [{t: $t, who: $who, text: (($o.body? // $m) | gsub("\\s+"; " ") | .[0:600])}]) | .[-8:]) end
           else . end
         | if ($o.kind? == "peer") and ($e.type == "user" or $queued) then
             (if ($o.body | verdict) then .verdict = true else . end)

@@ -66,6 +66,7 @@ USAGE="usage: hh-hub init
        hh-hub away --until <time> [--mcp-allow <list>] [--remote-allow <ssh hosts>] [--tools <list>] [--chrome] [--peers <session names>] [--push <name/*,...>] [--board <numbers>] [--no-hook] [--allow (reserved)]
        hh-hub away-args                               (the hub's away start, one item per line: env NAME=value, then arg <item>)
        hh-hub back
+       hh-hub heard                                   (the last 8 messages of the owner and of other sessions in the conversation before this one)
        hh-hub decide <task id> --reason <one line>      (stdin: the question, a line === ANSWER ===, the answer)
        hh-hub hold <project> [--off]
        hh-hub recover [--json] [--max-starts <n>]
@@ -583,6 +584,38 @@ hub_attach() {  # hub_attach <session>: attach from a terminal; inside tmux or w
   elif [ -t 0 ] && [ -t 1 ]; then exec tmux ${HH_TMUX_SOCKET:+-S "$HH_TMUX_SOCKET"} attach-session -t "=$1"
   else echo "$HH_PREFIX: attach with: $tm attach -t $1"; fi
 }
+# handoff_unfilled <hub root>: 0 when there is no handoff, or it is still a template as copied
+handoff_unfilled() {
+  local h="$1/$HH_HUB_DIR/memory/hub-handoff.md" c
+  [ -e "$h" ] || return 0
+  cmp -s "$h" "$HH_BIN/../rules/hub-handoff.md" && return 0
+  c=$(HH_PROJECT="$1" hh_custom_file rules/hub-handoff.md 2>/dev/null) && cmp -s "$h" "$c"
+}
+# handoff_freshness <hub root> <prior session id> <hub name>: one line on stderr when the handoff is older than the last message that
+# reached the conversation before this one, or when that cannot be told; nothing when it is not older, and nothing when there was none
+# before. Times and a path only, never a message. A message in the handoff's own second is not newer.
+handoff_freshness() {
+  local root="$1" prior="$2" h="$1/$HH_HUB_DIR/memory/hub-handoff.md" t="" facts heard at pick
+  local todo="tell the owner, read that session's last messages (hh-hub heard), act on nothing old"
+  [ "$prior" != none ] || return 0
+  if [ -z "$prior" ]; then
+    handoff_unfilled "$root" || echo "$HH_PREFIX: handoff: unknown: no session before this one is recorded, so $h may be old: $todo" >&2
+    return 0
+  fi
+  t=$(hh_session_transcript "$prior") || t=""
+  if handoff_unfilled "$root"; then echo "$HH_PREFIX: handoff: unknown: no handoff was written before this session${t:+ (the one before: $t)}: $todo" >&2; return 0; fi
+  if [ -z "$t" ]; then echo "$HH_PREFIX: handoff: unknown: there is no transcript of the session before, so $h may be old: $todo" >&2; return 0; fi
+  pick=$(HH_PROJECT="$root" hub_pickup_line "$root" "$3" 2>/dev/null)
+  if ! facts=$(hh_transcript_facts "$t" "" "" "[]" "$pick" "/$PLUGIN:hub") || [ "$(printf '%s' "$facts" | jq -r .unreadable)" != false ]; then
+    echo "$HH_PREFIX: handoff: unknown: $t cannot be read, so $h may be old: $todo" >&2; return 0
+  fi
+  heard=$(printf '%s' "$facts" | jq -r '.heard // empty')
+  if [ -z "$heard" ] || ! at=$(hh_mtime "$h"); then
+    echo "$HH_PREFIX: handoff: unknown: $t holds no message of the owner or another session, so $h may be old: $todo" >&2; return 0
+  fi
+  [ "$heard" -gt "$at" ] || return 0
+  echo "$HH_PREFIX: handoff: STALE: $h (written $(jq -nr --argjson s "$at" '$s | todate')) is older than the last message before the clear ($(jq -nr --argjson s "$heard" '$s | todate'), in $t): $todo" >&2
+}
 remote_words() { ! hh_remote_control_on || printf ' %q' "--remote-control=$1"; }   # remote_words <name>: for a printed claude line
 hub_start() {
   local root hubn sess tm remote=()
@@ -661,9 +694,14 @@ self)
   fi
   # the window the hub was told it has (the hub skill passes the orchestrator window option); registering again keeps it
   [ -n "$win" ] || win=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .window)
-  jq -nc --arg n "$name" --arg p "$pid" --arg s "$(hh_lstart "$pid")" --arg sid "$(hh_session_record "$pid" .sessionId)" --arg at "$(hh_now)" \
+  # the conversation before this one, for the handoff's freshness: a new session id moves it on; "none" is a hub that knows there was none
+  sid=$(hh_session_record "$pid" .sessionId)
+  old=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .session_id); prior=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .prior_session_id)
+  if [ -n "$old" ] && [ -n "$sid" ] && [ "$old" != "$sid" ]; then prior=$old
+  elif [ ! -e "$root/$HH_HUB_DIR/hub.json" ] && [ ! -e "$root/$HH_HUB_DIR/memory/hub-handoff.md" ]; then prior=none; fi
+  jq -nc --arg n "$name" --arg p "$pid" --arg s "$(hh_lstart "$pid")" --arg sid "$sid" --arg pr "$prior" --arg at "$(hh_now)" \
     --arg ts "$psock" --arg tp "$ppane" --arg tpp "$ppid" --arg tps "$pstarted" --arg w "$win" --arg hm "${HOME:-}" \
-    '{name:$n, claude_pid:$p, claude_started:$s, at:$at} + (if $hm != "" then {home:$hm} else {} end) + (if $sid != "" then {session_id:$sid} else {} end) + (if $w != "" then {window:($w | tonumber)} else {} end)
+    '{name:$n, claude_pid:$p, claude_started:$s, at:$at} + (if $hm != "" then {home:$hm} else {} end) + (if $sid != "" then {session_id:$sid} else {} end) + (if $pr != "" then {prior_session_id:$pr} else {} end) + (if $w != "" then {window:($w | tonumber)} else {} end)
      + (if $tp != "" then {socket:$ts, pane:$tp, pane_pid:$tpp, pane_started:$tps} else {} end)' \
     > "$root/$HH_HUB_DIR/hub.json.tmp$$" && mv "$root/$HH_HUB_DIR/hub.json.tmp$$" "$root/$HH_HUB_DIR/hub.json"
   # the hub's handoff, from the template (a custom/ file first), when there is none: hh-hub rotate needs one to send the hub back to
@@ -675,6 +713,7 @@ self)
       || echo "$HH_PREFIX: could not write $hfile from the template" >&2
   fi
   seal_hub "$root"
+  handoff_freshness "$root" "$prior" "$name"
   echo "$name" ;;
 
 rotate)
@@ -738,6 +777,18 @@ rotate)
     7) note "cleared-but-not-idle $hubn (pickup line not sent)"; echo "$HH_PREFIX: the hub was cleared but its pane did not go idle; the pickup line was not sent" >&2; exit 1 ;;
     *) note "not-idle $hubn (nothing sent)$(hh_idle_why)"; echo "$HH_PREFIX: the hub's pane never went idle within ${max}s$(hh_idle_why); nothing was sent" >&2; exit 1 ;;
   esac ;;
+
+heard)
+  # the last messages of the owner and of other sessions in the conversation before this one, for a handoff that may be old
+  [ $# -eq 0 ] || hh_die 64 "$USAGE"
+  root=$(hub_root) || exit $?
+  only_the_marked_hub "$root" heard
+  prior=$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .prior_session_id)
+  [ -n "$prior" ] && [ "$prior" != none ] || hh_die 2 "no session before this one is recorded"
+  t=$(hh_session_transcript "$prior") || hh_die 2 "there is no transcript of the session before"
+  pick=$(HH_PROJECT="$root" hub_pickup_line "$root" "$(hh_json_get "$root/$HH_HUB_DIR/hub.json" .name)" 2>/dev/null)
+  facts=$(hh_transcript_facts "$t" "" "" "[]" "$pick" "/$PLUGIN:hub") && [ "$(printf '%s' "$facts" | jq -r .unreadable)" = false ] || hh_die 2 "$t cannot be read"
+  printf '%s' "$facts" | jq -r '.said[] | "\(.t | todate) \(if .who == "human" then "owner" else "session" end): \(.text)"' ;;
 
 context)
   # The hub's own level from its transcript, for the rotation check: a percent of --window, else of an assumed $HH_WINDOW_DEFAULT (said so).
