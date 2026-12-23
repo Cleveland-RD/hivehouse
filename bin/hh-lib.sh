@@ -1076,11 +1076,11 @@ hh_transcript_facts() {
                   else .theirs = ((.theirs + [{t: $t, who: $who, text: ($text | cut(1000))}]) | .[-8:]) end end
           else . end
         # an answer to a picker was also given by the person: a tool result with no origin, the questions and answers beside it. Most other
-        # tool results are a string or a list, so each type is asked first; a multi-select answer is a list.
+        # tool results are a string or a list, so each type is asked first; a multi-select answer is a list, printed as one.
         | if $e.type == "user" and $e.isSidechain != true and $t != null and ($e.toolUseResult | type) == "object"
               and ($e.toolUseResult.questions | type) == "array" and ($e.toolUseResult.answers | type) == "object" and $e.toolUseResult.answers != {} then
             ($e.toolUseResult.answers | to_entries
-              | map("asked \"\(.key)\", answered: \(.value | if type == "array" then map(tostring) | join(", ") else tostring end)")
+              | map("asked \"\(.key)\", answered: \(.value)")
               | join("; ") | gsub("\\s+"; " ")) as $text
             | .heard = ([.heard, $t] | max) | .mine = ((.mine + [{t: $t, who: "human", text: ($text | cut(4000))}]) | .[-4:])
           else . end
