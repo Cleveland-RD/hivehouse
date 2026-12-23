@@ -145,8 +145,6 @@ assert_eq "the unfilled template and no conversation before: nothing to say" "$(
 # the very first conversation knows there was none before it: its own handoff is no cause for a warning
 typed $NOON one > "$(tr_of s1)"; start; rm -f "$HF"; run 'rec s1; me'; written $AT9; run 'rec s1; me'
 assert_eq "the first conversation writes its handoff and runs self again: nothing said" "$(said)" ""
-jq 'del(.prior_session_id)' "$HJ" > "$HJ.n" && mv "$HJ.n" "$HJ"; run 'rec s1; me'
-assert_contains "a record from before the field: unknown" "$(said)" "handoff: unknown: "
 CU="$H/$T_STATE/$T_CUSTOM/rules"; mkdir -p "$CU"; chmod 755 "$H/$T_STATE" "$H/$T_STATE/$T_CUSTOM" "$CU"
 printf '# my hub handoff\n\n## START HERE\nto fill\n' > "$CU/hub-handoff.md"; chmod 644 "$CU/hub-handoff.md"
 rm -f "$HF"; after_clear
@@ -206,6 +204,51 @@ printf '%s' "$heard_hook" | HH_AWAY_BYPASS=1 HH_PROJECT="$H" HH_AWAY_HUB="$H" HH
 assert_status "the away hook lets the hub run it" $? 0
 assert_contains "the skill names the command" "$skill" "hh-hub heard"
 for w in "last 4" "last 8" "4000" "1000" "[cut"; do assert_contains "...and what it prints and cuts: $w" "$skill" "$w"; done
+
+# ---- the first start after an update: a record an older version wrote has no field for the conversation before ----
+note() { grep -F 'handoff: not checked' "$T_TMP/self.err" 2>/dev/null; }
+older() { typed $NOON one > "$(tr_of s1)"; written $AT9; start; run 'rec s1; me'; jq "del(.prior_session_id)${1:-}" "$HJ" > "$HJ.n" && mv "$HJ.n" "$HJ"; }
+for how in "" " | del(.session_id)"; do
+  older "$how"; run 'rec s1; me'
+  case "$how" in "") of="of this conversation" ;; *) of="with no session id" ;; esac
+  assert_contains "a record from an older version, $of: said plainly" "$(note)" "older version"
+  assert_eq "...in one line" "$(note | grep -c .)" "1"
+  assert_eq "...not as stale or unknown" "$(said)" ""
+  lacks "...without telling the hub to act on nothing" "$(cat "$T_TMP/self.err")" "act on nothing"
+  lacks "...and without sending it to heard" "$(cat "$T_TMP/self.err")" "heard"
+  assert_eq "...stdout stays the name alone" "$(cat "$T_TMP/self.out")" "hub"
+  run 'rec s1; me'
+  assert_eq "...and it is said once" "$(note)$(said)" ""
+  (cd "$H" && hh-hub heard >/dev/null 2>&1); assert_status "...heard still says there is no session before" $? 2
+done
+older; run 'rec s1; me; clear s2; me'
+assert_contains "...and from the next /clear the check works" "$(said)" "handoff: STALE: "
+older; run 'rec s3; me'
+assert_contains "an older record of another conversation is compared, as any" "$(said)" "handoff: STALE: "
+assert_eq "...with no word of an older version" "$(note)" ""
+
+# ---- the owner's answer to the hub's own question ----
+# as Claude Code records it: a tool result with no origin, the questions and the answers beside it
+answer() {  # answer <time> <answers as JSON> [<jq filter>]
+  jq -nc --arg t "$(ms "$1")" --argjson a "$2" '{type:"user", isSidechain:false, timestamp:$t,
+    message:{role:"user", content:[{type:"tool_result", tool_use_id:"q1", content:"Your questions have been answered"}]},
+    toolUseResult:{questions:($a | keys_unsorted | map({question:., header:"h", options:[], multiSelect:false})), answers:$a}}' | jq -c "${3:-.}"; }
+{ typed $TEN one; answer $NOON '{"Ship it today?":"not before the review"}'; } > "$(tr_of s1)"; written $AT11; after_clear
+assert_contains "an answer newer than the handoff: stale" "$(said)" "handoff: STALE: "
+assert_contains "...with the answer's time" "$(said)" "$NOON"
+lacks "...never the words themselves" "$(cat "$T_TMP/self.err")" "not before the review"
+got=$(heard)
+line=$(printf '%s\n' "$got" | grep -F "not before the review")
+assert_contains "heard prints it as the owner's" "$line" " owner: "
+assert_contains "...the question with the answer, on one line" "$line" "Ship it today?"
+{ typed $TEN one; answer $NOON '{"Which first?":"the fix","And then?":"the docs"}'; } > "$(tr_of s1)"; after_clear
+line=$(heard | grep -F "the fix")
+for w in "Which first?" "And then?" "the docs"; do assert_contains "two questions of one picker: $w" "$line" "$w"; done
+{ typed $TEN one; answer $NOON '{}'; answer $NOON '{"Q?":"a"}' '.isSidechain = true'; answer $NOON '{"Q?":"a"}' 'del(.toolUseResult.questions)'; } > "$(tr_of s1)"; after_clear
+assert_eq "no answer, a subagent's, or a result that is no picker's: nobody's message" "$(said)" ""
+{ for i in 1 2 3 4; do typed "2026-12-01T09:00:0${i}Z" "own-$i"; done; answer $NOON '{"Q?":"the newest"}'; } > "$(tr_of s1)"; after_clear; got=$(heard)
+assert_contains "an answer is one of the owner's last 4" "$got" "the newest"
+lacks "...so the oldest of five goes" "$got" "own-1"
 
 # ---- the words: the template, the skill, the pickup line, the docs ----
 tpl=$(cat "$HH_REPO_ROOT/rules/hub-handoff.md")
