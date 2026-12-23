@@ -231,7 +231,7 @@ q=$(box '───────────────────────�
 q=$( (cat "$F/18-single-after-digit-2.ansi"; printf '  press enter to confirm · esc to cancel\n') | hh_dialog_parse)
 assert_eq "footer words in a status row below the box do not move a dialog's end" "$(j "$q" .fingerprint)" "$(j "$(dlg 18-single-after-digit-2)" .fingerprint)"
 
-# ---- one predicate: a screen is a dialog to what waits for idle exactly where it can be read (KI-78) ----
+# ---- one predicate: a screen is a dialog to what waits for idle exactly where it can be read ----
 split=""
 for f in "$F"/*.ansi; do
   q=$(idle < "$f"); hh_dialog_parse < "$f" >/dev/null; r=$?

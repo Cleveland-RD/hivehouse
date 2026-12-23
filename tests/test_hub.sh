@@ -400,7 +400,7 @@ for n in 10-ask-single 18-single-after-digit-2; do
   ru_pane dialogfile "$FX/$n.ansi"; sleep 1
   assert_eq "status sees the question of $n" "$(hub status ru --json | jq -r '.projects[0].orchestrator.question')" "true"
 done
-# a multi-select: a digit only ticks a box and how it is submitted was never proven, so the hub presses none
+# a multi-select: a digit only ticks a box and answer takes one choice only, so the hub presses none
 ru_pane dialogfile "$FX/13-ask-multi.ansi"; sleep 1
 mfp=$(jj "$(hub dialog ru)" .fingerprint)
 hub answer ru --choice 1 --seen "$mfp" >/dev/null 2>"$T_TMP/a.err"; assert_status "an option of a multi-select" $? 4
