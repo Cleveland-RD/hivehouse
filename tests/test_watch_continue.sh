@@ -15,7 +15,7 @@ LINE="from the watcher, information: the usage limit's reset time has passed. Ca
 
 # The stand-in: it draws what is typed into its prompt box, records every key (Enter as a newline), and on the first key does what its
 # mode says. plain: nothing. dlgonkey: a dialog opens. drop: keys never show. newentry: its transcript gets an entry. exitonkey: it ends,
-# leaving a shell. probe: notes whether the record and the rotation lock were there. half: the owner's text is already in the box.
+# leaving the whole line on its screen above a shell. probe: notes whether the record and the rotation lock were there. half: the owner's text is already in the box.
 # dialog: a dialog is up. slow: a prompt that changes every 6 seconds.
 cat > "$T_TMP/cl/claude" <<'EOF'
 mode=$1; typed=$2; tr=$3; dir=$4; buf=""; first=1
@@ -25,7 +25,7 @@ stty -icanon -echo
 case "$mode" in
   dialog) ask ;;
   half) buf="the owner's half"; box "$buf" ;;
-  slow) while :; do printf '\033[2J\033[H%s\n' "$RANDOM$RANDOM"; box; sleep 6; done ;;
+  slow) while :; do printf '\033[2J\033[H%s\n' "$RANDOM$RANDOM"; box; n=0; while [ $n -lt 6 ]; do n=$((n+1)); IFS= read -rsn1 -t 1 k && printf '%s' "$k" >> "$typed"; done; done ;;
   *) box ;;
 esac
 while :; do
@@ -36,7 +36,7 @@ while :; do
       case "$mode" in
         probe) printf '%s %s\n' "$([ -s "$dir/continued.json" ] && echo record || echo norecord)" "$([ -d "$dir/rotate.lock" ] && echo locked || echo unlocked)" > "$typed.probe" ;;
         newentry) printf '{"type":"user","timestamp":"%s","message":{"role":"user","content":"from the owner"}}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" >> "$tr" ;;
-        exitonkey) box "$buf"; sleep 1; stty icanon echo; exit 0 ;;
+        exitonkey) box "from the watcher, information: the usage limit's reset time has passed. Carry on with the task you were on."; stty icanon echo; exit 0 ;;
         dlgonkey) sleep 0.2; ask; mode=dialog ;;
       esac
     fi
