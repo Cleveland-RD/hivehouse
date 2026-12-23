@@ -270,7 +270,8 @@ Check your own level after each task you hand on and on every beat while the own
 "(window assumed N)" is the window `hh-hub self --window` recorded, not one Claude Code measured, and "window unknown" means the tokens
 used are over that window: tell the owner once, and rotate at once, since a level you cannot read is not a level below the limit. When an orchestrator's or agent's level reads wrong for a window that is not its real size, set it: `hh-hub window <project> <agent>[@<team root>] <tokens>` (the real size of that session's window; the hub only). A second
 line, "last rotate: ...", is the last rotation that did not work (never idle, a dialog, another pane, or "FAILED": the clear
-did not take effect, or the pickup line was not received): tell the owner once. When `hh-hub context` says your session is a
+did not take effect, or the pickup line was not received): tell the owner once. A "last rotate:" line saying "given" is no failure: after
+a late or hand-typed clear the session hook put the pickup line in your context, so there is nothing to tell the owner. When `hh-hub context` says your session is a
 background job, you cannot be typed into: update the handoff and ask the owner to type `/clear`. At or above `${user_config.rotate_at_percent}`%, which is
 the one rotation level for every session: finish what is in hand, update `.hivehouse-hub/memory/hub-handoff.md` (rewrite its
 START HERE block whole, never append to it, at most 60 lines and 12 KB (12288 bytes): the owner's last messages word for word, the open question,

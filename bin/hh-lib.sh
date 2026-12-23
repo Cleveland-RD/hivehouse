@@ -624,9 +624,10 @@ hh_rotate_owed() {  # hh_rotate_owed <note>: 0, once, when the note is for the C
   a=$(hh_claude_ancestor) && [ "$(cat "$1" 2>/dev/null)" = "$a" ] || return 1
   hh_rotate_claim "$1"
 }
-# The hook gave the line: the log's last word is that, not the failure before it.
+# The hook put the line in the cleared session's context: the log's last word is that, not the failure before it. It is "given" and not
+# "rotated", since nothing typed it and nothing says a turn started on it.
 hh_rotate_given() {  # hh_rotate_given <rotate.log> <name>
-  printf '%s rotated %s (the session hook gave the pickup line)\n' "$(hh_now)" "$2" >> "$1"
+  printf '%s given %s (the session hook put the pickup line in context; nothing says a turn started)\n' "$(hh_now)" "$2" >> "$1"
 }
 # Did the line reach session <id>? Its transcript holds it as, or inside, a user entry, or, typed while a turn was starting, as a
 # queued_command attachment of the person at the pane (seen in Claude Code 2.1.354). A typed slash command is recorded with its

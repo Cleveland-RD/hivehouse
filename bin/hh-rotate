@@ -5,7 +5,8 @@
 # 5 a dialog needs a person (nothing typed), 6 the pane is no longer the agent that was recorded (nothing typed), 8 the /clear did not take
 # effect (no pickup line typed), 9 the pickup line was typed once and the fresh session does not show it, 64 usage, 4 a rotation of this agent is
 # already pending, 10 its session was cleared since this one was asked for (nothing sent). Every outcome but a
-# rotation is logged to .hivehouse/rotate.log, 8 and 9 as "FAILED <agent> <why>"; a rotation nothing could confirm says "(unconfirmed)".
+# rotation is logged to .hivehouse/rotate.log, 8 and 9 as "FAILED <agent> <why>"; a rotation nothing could confirm says "(unconfirmed)". A line the session hook
+# put in context later is logged "given". After exit 0 and 10 the agent waits for its GO, and is said to.
 set -u
 . "$(dirname "$0")/hh-lib.sh"
 agent=""; still=15; max=900; settle=8; check=0
@@ -56,6 +57,9 @@ cpid=$(jq -r --arg a "$agent" '[.agents[]? | select(.name == $a) | .claude_pid /
 before=$(level)
 hh_rotate_pane "$pane" "$sock" "$still" "$max" "$settle" verify pickup "$cpid" "$STATE/team/$agent/rotate-owed"; rc=$?
 [ "$rc" -eq 0 ] || rm -f "$STATE/team/$agent/rotate-asked.json"   # the Stop hook asks again, and names why
+waits_for_go() {   # <what happened>: a freshly cleared agent does nothing until told; the team's own orchestrator has nobody to tell it
+  [ "$(hh_self_entry "$ROOT" | jq -r '.name // empty' 2>/dev/null)" = "$agent" ] || echo "$agent $1 and waits for its GO: send it now"
+}
 failed() { note "FAILED $agent $1"; echo "$HH_PREFIX: $agent was not rotated: $1" >&2; }
 if [ "$rc" -ne 0 ] && ! hh_pane_there "$sock" "$pane"; then
   note "gone $agent (the pane $pane went during the rotation)"; hh_die 2 "the pane of $agent ($pane) is gone"
@@ -69,11 +73,11 @@ case "$rc" in
   8) failed "the /clear did not take effect within ${max}s; no pickup line was typed"; exit 8 ;;
   9) failed "pickup not received: the line was typed once and the fresh session does not show it"; exit 9 ;;
   10) note "not-rotated $agent cleared since it was asked for (nothing sent)"
-      echo "$HH_PREFIX: $agent's session was cleared since this rotation was asked for; nothing was typed" >&2; exit 10 ;;
+      echo "$HH_PREFIX: $agent's session was cleared since this rotation was asked for; nothing was typed" >&2; waits_for_go "was cleared"; exit 10 ;;
   *) note "not-idle $agent (nothing sent)$(hh_idle_why)"; echo "$HH_PREFIX: $agent's pane never went idle within ${max}s$(hh_idle_why); nothing was sent" >&2; exit 1 ;;
 esac
 if [ "$HH_ROTATE_UNCONFIRMED" = 1 ]; then
   note "rotated $agent $before -> $(level) (unconfirmed)"
   echo "$HH_PREFIX: $agent's rotation is unconfirmed: Claude Code's record of its session cannot be read" >&2
 else note "rotated $agent $before -> $(level)"; fi
-[ "$(hh_self_entry "$ROOT" | jq -r '.name // empty' 2>/dev/null)" = "$agent" ] || echo "$agent is rotated and waits for its GO: send it now"
+waits_for_go "is rotated"

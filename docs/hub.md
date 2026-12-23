@@ -64,7 +64,8 @@ One Claude session in the owner's work folder, the folder above every project, i
   types its pickup line and checks that the new session holds it. Its `rotate.log` says `rotated`, or `FAILED` with the
   reason (the clear did not take effect; the pickup line was not received); without a readable session record it says
   `(unconfirmed)`. A session cleared while the rotation waited is not cleared again. A clear that lands late, or by hand
-  during the wait, gets the pickup line from the session hook, once. `hh-hub context` shows its level. The
+  during the wait, gets the pickup line from the session hook, once, logged as `given`: it is in context, and nothing says a
+  turn started. `hh-hub context` shows its level. The
   handoff template and the pickup line are `rules/hub-handoff.md` and `rules/hub-pickup.md`; a file of the same name
   under `custom/` overrides them (see [Customise](customise.md)). The template is copied once, when the hub has no
   handoff: an existing handoff file is not rewritten by an update. At each start `hh-hub self` says when the handoff is

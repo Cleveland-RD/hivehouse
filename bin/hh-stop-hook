@@ -64,8 +64,8 @@ else
   where="$where, at or above the rotation level (${at}%)."
 fi
 # the last rotation of this session, when it failed (hh-rotate, hh-hub rotate log it): the ask says why
-if [ "$mode" = hub ]; then last=$(grep -E ' (rotated|FAILED) ' "$dir/rotate.log" 2>/dev/null | tail -1)
-else last=$(grep -E " (rotated|FAILED) $HK_AGENT( |\$)" "$proj/$state/rotate.log" 2>/dev/null | tail -1); fi
+if [ "$mode" = hub ]; then last=$(grep -E ' (rotated|given|FAILED) ' "$dir/rotate.log" 2>/dev/null | tail -1)
+else last=$(grep -E " (rotated|given|FAILED) $HK_AGENT( |\$)" "$proj/$state/rotate.log" 2>/dev/null | tail -1); fi
 case "$last" in *" FAILED "*) why=${last#* FAILED }; where="$where Your last rotation failed: ${why#* }." ;; esac
 if [ "$bg" = 1 ]; then
   reason="$where Finish or park the task in hand and update the START HERE block of $HH_HUB_DIR/memory/hub-handoff.md, then ask the owner to type /clear here: this hub is a background job, which hivehouse cannot type into, so hh-hub rotate does not work."
