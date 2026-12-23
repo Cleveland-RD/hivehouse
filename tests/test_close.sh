@@ -14,7 +14,7 @@ regfiles() { local f n=0; for f in "$(hh_registry_dir)"/*.json; do [ -f "$f" ] &
 inmanifest() { hh-manifest list --kind tmux | jq -r --arg a "$1" 'select(.agent == $a) | .agent' | wc -l | tr -d ' '; }
 
 spawn gone >/dev/null; spawn live >/dev/null
-spawn wtagent --worktree "$T_TMP/proj-wt" --branch feat-wt --base main >/dev/null
+spawn wtagent --worktree "$T_TMP/proj-wt" --branch feat/wt --base main >/dev/null
 assert_eq "an agent is in the team" "$(inteam gone)" "1"
 assert_eq "...in the pane registry" "$(regfiles gone)" "1"
 assert_eq "...and on the manifest" "$(inmanifest gone)" "1"
@@ -42,7 +42,7 @@ hh-spawn --close 'bad name;' >/dev/null 2>&1; assert_status "a bad name" $? 4
 hh_tmux kill-pane -t "$(paneof wtagent)"; sleep 1
 hh-spawn --close wtagent >/dev/null 2>&1; assert_status "an agent with a worktree is closed" $? 0
 [ -d "$T_TMP/proj-wt" ] && ok "...its worktree stays" || bad "the worktree was removed"
-git -C "$r" rev-parse --verify -q feat-wt >/dev/null && ok "...and its branch" || bad "the branch was removed"
+git -C "$r" rev-parse --verify -q feat/wt >/dev/null && ok "...and its branch" || bad "the branch was removed"
 assert_eq "...its worktree is still on the manifest (cleanup owns it)" "$(hh-manifest list --kind worktree | jq -r 'select(.path == "'"$T_TMP/proj-wt"'") | .path' | wc -l | tr -d ' ')" "1"
 
 # another project's registry file for an agent of the same name is not touched
