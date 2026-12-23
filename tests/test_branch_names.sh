@@ -48,12 +48,21 @@ accepted "a pattern with groups and signs" feature/ABC-12
 refused "...and the default's names no longer pass it" ana/add-export '^(feature|fix)/[A-Z]+-[0-9]+$'
 opts branch_pattern '.*'
 accepted "'.*' switches the check off" Legacy_name
-LEGACY=$AG; LEGACY_PANE=$(printf '%s\n' "$OUT" | tail -1)
+LEGACY=$AG; LEGACY_WT=$WT; LEGACY_PANE=$(printf '%s\n' "$OUT" | tail -1)
 opts branch_pattern ''
 refused "an empty value is the default, not no check" b "$DEF"
 opts
 hh_tmux kill-pane -t "$LEGACY_PANE" 2>/dev/null; sleep 0.5
 OUT=$(hh-spawn --respawn "$LEGACY" --still 2 --max-wait 15 2>&1); assert_status "an agent on a branch that does not match is respawned: branches are not renamed" $? 0
+hh_tmux kill-pane -t "$(printf '%s\n' "$OUT" | tail -1)" 2>/dev/null; sleep 0.5
+opts branch_pattern '('
+OUT=$(hh-spawn --respawn "$LEGACY" --still 2 --max-wait 15 2>&1); assert_status "...and an invalid pattern does not stop a respawn" $? 0
+opts
+# a second agent on a work tree that is already there makes no branch, so there is nothing to check
+OUT=$(hh-spawn --agent joiner --role "$T_TMP/impl.md" --rules "$T_TMP/RULES.md" --model sonnet --effort medium --mode auto --still 2 --max-wait 15 \
+  --worktree "$LEGACY_WT" --branch Legacy_name --base main 2>&1); assert_status "a new agent joins an existing work tree whose branch has an old name" $? 0
+assert_eq "...the tree's branch is as it was" "$(git -C "$LEGACY_WT" rev-parse --abbrev-ref HEAD)" "Legacy_name"
+refused "...while a new tree with such a name is still refused" Legacy_two "$DEF"
 
 # ---- a pattern that is no pattern ----
 for p in '(' '[a-'; do
@@ -89,6 +98,13 @@ for s in start overnight; do
   assert_contains "the $s skill names the prefix option" "$text" "branch_prefix"
   assert_contains "...and the form" "$text" "<branch_prefix>/<short-description>"
 done
+assert_contains "the start skill asks for an empty prefix, once" "$(cat "$HH_REPO_ROOT/skills/start/SKILL.md")" "ask the owner for it once"
+night=$(cat "$HH_REPO_ROOT/skills/overnight/SKILL.md")
+assert_contains "overnight, with nobody to ask, takes the prefix from the approved plan" "$night" "from the plan the owner approved"
+assert_contains "...and asks while planning only" "$night" "never during the night"
+row=$(grep -F '| `branch_pattern` |' "$HH_REPO_ROOT/docs/customise.md")
+assert_contains "docs: a remote host's own setting decides there" "$row" "remote host"
+assert_contains "docs: one pattern serves every project, several joined with '|'" "$row" "every project"
 for k in branch_prefix branch_pattern; do
   assert_contains "docs: a row for $k" "$(cat "$HH_REPO_ROOT/docs/customise.md")" "| \`$k\` |"
 done
