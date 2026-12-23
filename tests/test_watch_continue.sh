@@ -74,9 +74,9 @@ member() {  # member <agent> [mode [own [socket]]]: a stand-in recorded as the t
   jq -nc --arg s "s-$1" --arg t "$TR/s-$1.jsonl" --arg at "$(ago 90)" '{session_id:$s, transcript_path:$t, source:"startup", at:$at}' > "$ST/team/$1/session.json"
   : > "$T_TMP/typed.$1"; rm -f "$T_TMP/typed.$1.probe"; : > "$TR/s-$1.jsonl"; rec "$1"
 }
-limit() {  # limit <agent> <seconds since the reset time; negative: still ahead> : the last turn ended on a usage limit
+limit() {  # limit <agent> <seconds since the reset time; negative: still ahead> [minutes since the turn ended, else 60]: it ended on a usage limit
   RESET=$((NOW - $2))
-  jq -nc --arg t "$(ago 60)" --argjson r "$RESET" '{type:"assistant", timestamp:$t, isApiErrorMessage:true, error:"rate_limit",
+  jq -nc --arg t "$(ago "${3:-60}")" --argjson r "$RESET" '{type:"assistant", timestamp:$t, isApiErrorMessage:true, error:"rate_limit",
     message:{role:"assistant", model:"<synthetic>", content:[{type:"text", text:"limit"}]}, quotaLimits:{status:"rejected", resetsAt:$r}}' >> "$TR/s-$1.jsonl"
 }
 option() { jq -nc --arg p "$T_PLUGIN@x" --argjson v "$1" '{pluginConfigs:{($p):{options:{watch_continue_line:$v}}}}' > "$CFG/settings.json"; }   # option <json value>
@@ -198,11 +198,37 @@ jq '.agents = [.agents[] | select(.name != "hub")]' "$ST/team.json" > "$ST/team.
 pass
 assert_eq "a limited hub: nothing typed" "$(typed hub)" ""
 assert_contains "...and it is listed" "$(what hub)" "usage limit"
+case "$(what hub)" in *"continue line"*) bad "the watcher tried to continue the hub: $(what hub)" ;; *) ok "...with no attempt at the line" ;; esac
 rm -f "$HD/hub.json"; hh_tmux kill-session -t =s-hub
+
+echo "-- a project the owner put on hold"
+unrecorded() { [ ! -e "$ST/team/a/continued.json" ] && ok "...and nothing is recorded" || bad "$1: continued.json was written"; }
+team a; mkdir -p "$HD/holds"; date -u > "$HD/holds/proj"; silent "a held project"
+assert_contains "...saying why" "$(what a)" "continue line not sent: the project is held"
+unrecorded "held"; unlocked "held"
+rm -f "$HD/holds/proj"; pass; assert_eq "released, the same session is sent it on the next pass" "$(enters a)" "1"
+# a second project, not held, listed after the held one
+r2=$(t_repo work/proj2); r2=$(cd "$r2" && pwd -P); mkdir -p "$r2/$T_STATE/team"; echo '{"agents":[]}' > "$r2/$T_STATE/team.json"
+echo '{"projects":[{"name":"proj","home":"proj","repos":["proj"]},{"name":"proj2","home":"proj2","repos":["proj2"]}]}' > "$HD/projects.json"
+team a; date -u > "$HD/holds/proj"
+keep_st=$ST; ST="$r2/$T_STATE"; member b; limit b 90; ST=$keep_st
+pass; assert_eq "a held project does not use up the pass" "$(typed a)|$(enters b)" "|1"
+rm -f "$HD/holds/proj"; hh_tmux kill-session -t =s-b
+echo '{"projects":[{"name":"proj","home":"proj","repos":["proj"]}]}' > "$HD/projects.json"
+
+echo "-- a limit that reset long ago"
+team a; : > "$TR/s-a.jsonl"; limit a $((7 * 3600)) 480; silent "reset seven hours ago"
+assert_contains "...saying why" "$(what a)" "continue line not sent: the limit reset long ago"
+unrecorded "reset long ago"
+: > "$TR/s-a.jsonl"; limit a $((5 * 3600)) 360; pass; assert_eq "reset five hours ago: sent" "$(enters a)" "1"
+team a; : > "$TR/s-a.jsonl"; limit a $((7 * 3600)) 480; member b; limit b 90
+pass; assert_eq "one that reset long ago does not use up the pass" "$(typed a)|$(enters b)" "|1"
 
 echo "-- the docs"
 grep -q watch_continue_line "$HH_REPO_ROOT/docs/watch.md" && ok "the watcher's page names the option" || bad "docs/watch.md does not name watch_continue_line"
 grep -qi "never.*hub's pane" "$HH_REPO_ROOT/docs/watch.md" && ok "...says the hub's pane is never typed into" || bad "docs/watch.md does not say the hub's pane is never typed into"
 grep -qi "background.*never continued" "$HH_REPO_ROOT/docs/watch.md" && ok "...and that a session with a background task is listed, never continued" || bad "docs/watch.md does not say a session with a background task is never continued"
+grep -qi "inside a project.*hold" "$HH_REPO_ROOT/docs/watch.md" && ok "...that a project's own watcher does not know the hub's holds" || bad "docs/watch.md does not say a project's own watcher knows no holds"
+grep -qi "6 hours" "$HH_REPO_ROOT/docs/watch.md" && ok "...and the upper age" || bad "docs/watch.md does not say how old a reset may be"
 
 t_done
