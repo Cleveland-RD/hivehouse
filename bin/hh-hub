@@ -1314,6 +1314,8 @@ answer)
     opt=$(printf '%s' "$d" | jq -c --argjson n "$choice" '[.options[] | select(.n == $n)][0] // empty')
     [ -n "$opt" ] || hh_die 64 "this dialog has no option $choice"
     [ "$(printf '%s' "$opt" | jq -r .offered)" = true ] || hh_die 4 "option $choice needs your own text: answer it in the pane"
+    # a multi-select digit only ticks a box, and how it is submitted has never been proven on a real screen
+    [ "$(printf '%s' "$d" | jq -r .multi)" != true ] || hh_die 4 "this question takes several answers: answer it in the pane"
     label=$(printf '%s' "$opt" | jq -r .label); optn=$(printf '%s' "$opt" | jq -r .n)
     hh_is_number "$optn" || hh_die 4 "cannot read the number of option $choice: answer it in the pane"
     case "$(printf '%s' "$d" | jq -r .kind)" in
@@ -1331,12 +1333,17 @@ answer)
   jq -nc --arg p "$name" --arg s "$T_SESSION" --arg c "$choice" --arg o "$label" --arg at "$(hh_now)" \
     '{event:"answered-dialog", project:$p, session:$s, choice:$c, option:$o, at:$at}' >> "$root/$HH_HUB_DIR/answers.jsonl"
   unlock   # the wait below can take seconds: a log or a task meanwhile must not find the hub locked
-  gone=false
+  # gone, or another dialog in its place (the next question of a picker); the same words with the cursor moved are neither
+  gone=false; changed=false
+  words=$(printf '%s' "$d" | jq -r '.text | gsub("❯"; " ") | gsub("[ \t]+"; " ")')
   for _ in 1 2 3 4 5; do
     sleep 1
-    hh_pane_dialog "$T_SOCKET" "$T_PANE" >/dev/null; [ $? -eq 3 ] && { gone=true; break; }
+    after=$(hh_pane_dialog "$T_SOCKET" "$T_PANE"); rc=$?
+    [ "$rc" -eq 3 ] && { gone=true; break; }
+    [ "$rc" -ne 0 ] || [ "$(printf '%s' "$after" | jq -r '.text | gsub("❯"; " ") | gsub("[ \t]+"; " ")')" = "$words" ] || { changed=true; break; }
   done
-  jq -nc --arg s "$T_SESSION" --arg c "$choice" --arg o "$label" --argjson g "$gone" '{answered:true, session:$s, choice:$c, option:$o, dialog_gone:$g}' ;;
+  jq -nc --arg s "$T_SESSION" --arg c "$choice" --arg o "$label" --argjson g "$gone" --argjson n "$changed" \
+    '{answered:true, session:$s, choice:$c, option:$o, dialog_gone:$g, dialog_changed:$n}' ;;
 
 continue)
   name="${1:-}"; [ -n "$name" ] || hh_die 64 "$USAGE"; shift

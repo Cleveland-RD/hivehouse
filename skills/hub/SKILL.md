@@ -161,13 +161,14 @@ An orchestrator's message starts with what it is: `TASK <id>: HH-CLARIFY`, `HH-P
   it sends the one key for that option if the screen is still the one they saw, and says whether the dialog went away.
   Never pick for them. Two dialogs in a row that read the same have the same fingerprint, so a stale press could answer
   the second: the screen takes one press at a time, and you ask the owner afresh each time. An option that saves a permission rule ("always allow", "don't ask again", "switch to accept
-  edits") is shown as it is, and labelled as saving a rule; the hub never picks it on its own. An option that needs the
+  edits", "switch to auto mode") is shown as it is, and labelled as saving a rule; the hub never picks it on its own. An option that needs the
   owner's own words ("Type something.", "Chat about this"), "Tab to amend", and a dialog whose options `hh-hub dialog`
   could not read are not answered here: tell the owner which pane and answer it in that tmux window. If `hh-hub answer`
   says the dialog changed, run `hh-hub dialog` again and show the owner the new one. A start stopped at its first dialog
-  is answered the same way, then continued with `hh-hub continue <project>`. A multi-select or multi-question
-  AskUserQuestion dialog is untested: a digit may only toggle an option there, and `"dialog_gone":false` in the reply
-  shows it; tell the owner and let them finish it in the pane.
+  is answered the same way, then continued with `hh-hub continue <project>`. An AskUserQuestion dialog with several
+  questions is answered one page at a time: `"dialog_changed":true` in the reply means the next page is up, so run
+  `hh-hub dialog` again, show it and ask the owner, up to its last page, "Submit answers". A question that takes several
+  answers (`"multi":true`) is not answered here (only Escape): tell the owner which pane and let them answer it there.
 - **A running orchestrator with stopped agents**: tell the owner; on their word, send it `RESPAWN: <agents> are not
   running; bring them back with hh-spawn --respawn <agent> and send me BACK.`
 
