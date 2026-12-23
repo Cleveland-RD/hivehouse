@@ -231,6 +231,14 @@ q=$(box '───────────────────────�
 q=$( (cat "$F/18-single-after-digit-2.ansi"; printf '  press enter to confirm · esc to cancel\n') | hh_dialog_parse)
 assert_eq "footer words in a status row below the box do not move a dialog's end" "$(j "$q" .fingerprint)" "$(j "$(dlg 18-single-after-digit-2)" .fingerprint)"
 
+# ---- a menu without digits above an empty box, and words that are no footer ----
+# pick <footer and what follows it>: a menu under a rule, then those lines, then an empty box
+pick() { box '⏺ done' '────────────────────────' '  Pick' '  ❯ Yes' '    No' "$@"; }
+q=$(pick '  press y' | idle); assert_eq "an unnumbered menu with an unknown footer above an empty box is not idle" "$q" "1"
+never0 "$(pick '  enter to select · esc to cancel' '   a notice' '   another notice' | idle)" "...nor one with a known footer under two notices"
+q=$(printf '%s\n' '⏺ The task asks: do you want to stop?' '  Press enter to confirm it, the text says.' | idle); assert_eq "a reply that words a question, with no box on the screen, is no dialog" "$q" "1"
+q=$(box '────────────────────────' '❯ explain this' '  enter to select · esc to cancel' | idle); assert_eq "an echoed line at column 0 is no dialog cursor" "$q" "0"
+
 # ---- one predicate: a screen is a dialog to what waits for idle exactly where it can be read ----
 split=""
 for f in "$F"/*.ansi; do

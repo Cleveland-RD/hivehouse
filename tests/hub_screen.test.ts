@@ -376,6 +376,14 @@ test('the screen: what needs the owner first, then each project, and Resume wake
   await ui.press({ key: 'answer-app/rev-esc' })
   expect(runs.filter(r => r[1] === 'answer').pop()?.slice(1)).toEqual(['answer', 'app', 'rev', '--choice', 'esc', '--seen', FP])
 
+  // the next page of a picker is up: said as that, not as a dialog that stayed
+  ANSWER.stdout = '{"answered":true,"session":"rev","choice":"1","option":"Yes","dialog_gone":false,"dialog_changed":true}'
+  await ui.press({ key: 'answer-app/rev-1' })
+  expect(TOASTS.at(-1)).toContain('the next question is up')
+  ANSWER.stdout = '{"answered":true,"session":"rev","choice":"1","option":"Yes","dialog_gone":false,"dialog_changed":false}'
+  await ui.press({ key: 'answer-app/rev-1' })
+  expect(TOASTS.at(-1)).toContain('the dialog is still on its screen')
+
   // a refusal (the screen changed under the owner) is told, and the screen reads hh-hub again
   ANSWER.code = 4
   ANSWER.stdout = ''
@@ -566,4 +574,24 @@ test('the setting turns the naming off', { options: { hub_auto_start: false } },
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await clock.settle()
   expect(ran).toEqual([])
+})
+
+test('a question that takes several answers offers Esc only, and says to answer it in the pane', async ($, on) => {
+  const was = DIALOGS['app rev']
+  DIALOGS['app rev'] = { ...(was as object), multi: true }
+  try {
+    const runs: string[][] = []
+    const clock = mock.clock(on, { now: NOW })
+    mock.env(on, { HOME: '/home' })
+    world(on, runs, [], [])
+    await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+    await clock.settle()
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ key: 'answer-app/rev-1' })).toBeUndefined()
+    expect(await ui.find({ key: 'answer-app/rev-esc' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /several answers: answer it in the pane/ })).toBeDefined()
+    await ui.unmount()
+  } finally {
+    DIALOGS['app rev'] = was
+  }
 })
