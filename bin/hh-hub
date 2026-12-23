@@ -435,7 +435,7 @@ finish() {
   case "$rc" in
     0) ;;
     3) echo "$HH_PREFIX: a question is on the screen of pane $pane ($name): answer it there, then run hh-hub continue $name; nothing was typed" >&2; exit 5 ;;
-    *) echo "$HH_PREFIX: pane $pane ($name) never went idle within ${MAXWAIT}s; nothing was typed; hh-hub continue $name tries again" >&2; exit 1 ;;
+    *) echo "$HH_PREFIX: pane $pane ($name) never went idle within ${MAXWAIT}s$(hh_idle_why); nothing was typed; hh-hub continue $name tries again" >&2; exit 1 ;;
   esac
   type_line "$pane" "$line" "$socket"
   lock "$root"
@@ -734,7 +734,7 @@ rotate)
     10) note "not-rotated $hubn cleared since it was asked for (nothing sent)"
         echo "$HH_PREFIX: the hub's session was cleared since this rotation was asked for; nothing was typed" >&2; exit 10 ;;
     7) note "cleared-but-not-idle $hubn (pickup line not sent)"; echo "$HH_PREFIX: the hub was cleared but its pane did not go idle; the pickup line was not sent" >&2; exit 1 ;;
-    *) note "not-idle $hubn (nothing sent)"; echo "$HH_PREFIX: the hub's pane never went idle within ${max}s; nothing was sent" >&2; exit 1 ;;
+    *) note "not-idle $hubn (nothing sent)$(hh_idle_why)"; echo "$HH_PREFIX: the hub's pane never went idle within ${max}s$(hh_idle_why); nothing was sent" >&2; exit 1 ;;
   esac ;;
 
 context)

@@ -308,7 +308,7 @@ wait_idle "$pane" "$still" "$maxwait"; rc=$?
 case "$rc" in
   0) ;;
   3) echo "$HH_PREFIX: a dialog is waiting in pane $pane ($agent): answer it yourself; nothing was typed" >&2; exit 5 ;;
-  *) echo "$HH_PREFIX: pane $pane ($agent) never went idle within ${maxwait}s; nothing was sent" >&2; exit 1 ;;
+  *) echo "$HH_PREFIX: pane $pane ($agent) never went idle within ${maxwait}s$(hh_idle_why); nothing was sent" >&2; exit 1 ;;
 esac
 if [ -n "$resume_id" ]; then line=$(hh_resume_line "$ROOT" "$agent"); else line=$(hh_pickup_line "$project" "$ROOT" "$agent"); fi
 hh_tmux send-keys -t "$pane" -l "$line"

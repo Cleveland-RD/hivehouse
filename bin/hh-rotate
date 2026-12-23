@@ -70,7 +70,7 @@ case "$rc" in
   9) failed "pickup not received: the line was typed once and the fresh session does not show it"; exit 9 ;;
   10) note "not-rotated $agent cleared since it was asked for (nothing sent)"
       echo "$HH_PREFIX: $agent's session was cleared since this rotation was asked for; nothing was typed" >&2; exit 10 ;;
-  *) note "not-idle $agent (nothing sent)"; echo "$HH_PREFIX: $agent's pane never went idle within ${max}s; nothing was sent" >&2; exit 1 ;;
+  *) note "not-idle $agent (nothing sent)$(hh_idle_why)"; echo "$HH_PREFIX: $agent's pane never went idle within ${max}s$(hh_idle_why); nothing was sent" >&2; exit 1 ;;
 esac
 if [ "$HH_ROTATE_UNCONFIRMED" = 1 ]; then
   note "rotated $agent $before -> $(level) (unconfirmed)"

@@ -556,10 +556,23 @@ hh_pane_there() {  # hh_pane_there <socket, or empty for hivehouse's own server>
 # wait_idle <pane> <seconds still> <max seconds> [socket]: 0 idle, 1 timed out, 3 a dialog on screen (the caller tells the
 # orchestrator; nothing here ever types into a pane). A dialog that has been still as long as idle must be is told then,
 # not waited out: it does not go away by itself.
+# HH_IDLE_WHY: after a wait that failed, what the last look showed, for the message that says it (hh_idle_why); else empty.
+hh_idle_why() { [ -z "${HH_IDLE_WHY:-}" ] || printf '; last look: %s' "$HH_IDLE_WHY"; }
+hh_idle_reason() {  # hh_idle_reason <cleaned pane> <hh_pane_idle_text's answer on it>: why that pane was not taken for idle
+  local up text=""
+  if printf '%s\n' "$1" | hh_pane_working_seconds >/dev/null; then echo "the pane shows a working line"; return 0; fi
+  # text counts only where there is a prompt box to hold it; it is never quoted: it may be the owner's half-written message
+  printf '%s\n' "$1" | hh_pane_dialog_up >/dev/null; up=$?
+  case "$up" in 2|3) text=$(printf '%s\n' "$1" | hh_pane_prompt_text) ;; esac
+  if [ -n "$text" ]; then echo "there is unsent text in its prompt (it is left as it is)"
+  elif [ "$2" -eq 0 ]; then echo "the screen kept changing"
+  else echo "no empty prompt found"; fi
+}
 wait_idle() {
-  local prev="" cur text still=0 waited=0 rc=1
+  local prev="" cur text="" still=0 waited=0 rc=1
+  HH_IDLE_WHY=""
   while [ "$waited" -lt "$3" ]; do
-    hh_pane_there "${4:-}" "$1" || return 1   # the pane is gone
+    hh_pane_there "${4:-}" "$1" || { HH_IDLE_WHY="the pane is gone"; return 1; }
     text=$(hh_pane_text "$1" "${4:-}")
     cur=$(printf '%s' "$text" | shasum)
     if [ "$cur" = "$prev" ]; then still=$((still + 1)); else still=0; fi
@@ -570,6 +583,7 @@ wait_idle() {
     sleep 1; waited=$((waited + 1))
   done
   [ "$rc" -eq 3 ] && return 3
+  HH_IDLE_WHY=$(hh_idle_reason "$text" "$rc")
   return 1
 }
 

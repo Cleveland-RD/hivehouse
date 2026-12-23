@@ -167,7 +167,7 @@ hh_close_run() {  # hh_close_run <team root> <name> <still s> <max s> [<hub root
     0) ;;
     3) failed "a dialog is waiting in the pane; nothing was typed" ;;
     *) unchanged || failed "$gone"   # a pane that went during the wait reads as never idle
-       failed "the pane never went idle with an empty prompt within ${max}s; nothing was typed" ;;
+       failed "the pane never went idle with an empty prompt within ${max}s$(hh_idle_why); nothing was typed" ;;
   esac
   [ "$(hh_session_record "$cpid" .sessionId)" = "$seen" ] || failed "the session was cleared since the close was asked for; nothing was typed"
   hh_close_check "$root" "$name" "${5:-}" "${6:-}" || failed "$HH_CLOSE_WHY; nothing was typed"
