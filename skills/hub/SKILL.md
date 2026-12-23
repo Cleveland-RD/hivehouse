@@ -47,8 +47,9 @@ each time. That is intended.
    Then read your handoff, `.hivehouse-hub/memory/hub-handoff.md` (its START HERE block is your prompt after a rotation); when it
    is missing, make it from the template `hh-resolve hub-handoff` prints.
    When `hh-hub self` printed `handoff: STALE:` or `handoff: unknown:`, tell the owner in your first message, run
-   `hh-hub heard` (the last 8 messages of the owner and of other sessions in the session before), and act on nothing old
-   from the handoff until you have read them.
+   `hh-hub heard`, and act on nothing old from the handoff until you have read what it prints: the owner's last 4 and other
+   sessions' last 8 messages of the session before, in time order. The owner's are cut at 4000 characters and a session's at
+   1000, each marked "[cut, N characters]": the rest of such a one is in the transcript the handoff line names.
    When `hh-hub self` says this session is not in tmux, tell the owner once: start the hub with `${CLAUDE_PLUGIN_ROOT}/bin/hh-hub start`
    (a tmux session named after the hub), or it cannot rotate itself.
    When `hub.away` is set (`hh-hub status --json`) and `CronList` lacks the beat job your handoff records, recreate the beat

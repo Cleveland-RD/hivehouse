@@ -66,7 +66,7 @@ USAGE="usage: hh-hub init
        hh-hub away --until <time> [--mcp-allow <list>] [--remote-allow <ssh hosts>] [--tools <list>] [--chrome] [--peers <session names>] [--push <name/*,...>] [--board <numbers>] [--no-hook] [--allow (reserved)]
        hh-hub away-args                               (the hub's away start, one item per line: env NAME=value, then arg <item>)
        hh-hub back
-       hh-hub heard                                   (the last 8 messages of the owner and of other sessions in the conversation before this one)
+       hh-hub heard                                   (the owner's last 4 and other sessions' last 8 messages of the conversation before this one)
        hh-hub decide <task id> --reason <one line>      (stdin: the question, a line === ANSWER ===, the answer)
        hh-hub hold <project> [--off]
        hh-hub recover [--json] [--max-starts <n>]

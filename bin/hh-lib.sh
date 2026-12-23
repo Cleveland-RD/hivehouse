@@ -1013,8 +1013,10 @@ hh_session_state() {  # hh_session_state <pid>: "<session id><US><status><US><ki
 # bookkeeping. Prints one JSON object of facts, times as epoch seconds; fails when the file cannot be read.
 # .heard is the last message of the person at the pane or of another session (origin human or peer, queued ones too; a queued one with no
 # origin is the person's). The hub's own start is nobody's: <pickup line> whole, the bare <command>, or <command> with that line's words
-# up to its first ": " (an older wording of the same line still counts as it). .said is the last 8 of those messages, {t, who, text}, each
-# on one line and at most 600 characters; a message of another session is its sender's own words (origin.body) when it has them.
+# up to its first ": " where that part names the handoff (an older wording of the plugin's line still counts as it). .said, in time order, is
+# the last 4 of the person's messages and the last 8 of other sessions', kept apart so that a busy team cannot push the person's out:
+# {t, who, text}, on one line, at most 4000 characters of the person's and 1000 of a session's, a cut one saying so with its whole length;
+# a message of another session is its sender's own words (origin.body) when it has them.
 #   hh_transcript_facts <file> <orchestrator's socket, or empty> <orchestrator's name, or empty> <JSON list of live sockets> [<pickup line> <command>]
 hh_transcript_facts() {
   "${HH_JQ:-jq}" -Rnc --arg sock "${2:+uds:$2}" --arg name "$3" --argjson live "${4:-[]}" --arg pick "${5:-}" --arg cmd "${6:-}" --arg words "(^|[^A-Za-z])($HH_VERDICT_WORDS)([^A-Za-z]|\$)" '
@@ -1023,11 +1025,13 @@ hh_transcript_facts() {
     def own_start: . as $m | ($pick | if startswith($cmd + " ") then ltrimstr($cmd + " ") else "" end) as $pa
       | $cmd != "" and ($m == $pick or $m == $cmd or (($m | contains("<command-name>" + $cmd + "</command-name>"))
           and (($m | capture("<command-args>(?<a>[\\s\\S]*)</command-args>").a // "") as $a
-            | $a == "" or ($pa != "" and ($a | startswith($pa | split(": ")[0]))))));
+            | ($pa | split(": ")[0] // "") as $head
+            | $a == "" or ($pa != "" and ($a == $pa or (($head | contains("hub-handoff.md")) and ($a | startswith($head))))))));
+    def cut($n): if length > $n then .[0:$n] + "... [cut, \(length) characters]" else . end;
     def to_orch: . as $t | ($sock != "" and $t == $sock) or ($name != "" and ($t == $name or ($t | startswith($name + " ["))));
     reduce (inputs as $line | ($line | select(length > 0)) | {raw: ., e: (try fromjson catch null)}) as $x
       ({lines: 0, parsed: 0, last: null, api: null, assistant: false, cleared: null, go: null, answered: false, worked: false,
-        reported: false, verdict: false, stranger: false, sworked: false, sreported: false, sends: {}, heard: null, said: []};
+        reported: false, verdict: false, stranger: false, sworked: false, sreported: false, sends: {}, heard: null, mine: [], theirs: []};
       .lines += 1
       | ($x.e) as $e
       | if ($e | type) != "object" then . else .parsed += 1
@@ -1042,7 +1046,9 @@ hh_transcript_facts() {
             ((if $queued then $e.attachment.prompt else $e.message.content end)
               | if type == "string" then . else ([.[]? | .text? // empty] | join("")) end) as $m
             | if $who == "human" and ($m | own_start) then . else .heard = ([.heard, $t] | max)
-                | .said = ((.said + [{t: $t, who: $who, text: (($o.body? // $m) | gsub("\\s+"; " ") | .[0:600])}]) | .[-8:]) end
+                | (($o.body? // $m) | gsub("\\s+"; " ")) as $text
+                | if $who == "human" then .mine = ((.mine + [{t: $t, who: $who, text: ($text | cut(4000))}]) | .[-4:])
+                  else .theirs = ((.theirs + [{t: $t, who: $who, text: ($text | cut(1000))}]) | .[-8:]) end end
           else . end
         | if ($o.kind? == "peer") and ($e.type == "user" or $queued) then
             (if ($o.body | verdict) then .verdict = true else . end)
@@ -1062,7 +1068,7 @@ hh_transcript_facts() {
                   else . end)
           else . end
         end)
-    | del(.sends) | .unreadable = (.lines > 0 and .parsed == 0)' "$1" 2>/dev/null
+    | .said = (.mine + .theirs | sort_by(.t)) | del(.sends, .mine, .theirs) | .unreadable = (.lines > 0 and .parsed == 0)' "$1" 2>/dev/null
 }
 # A live Claude process already holding a conversation, from Claude Code's own session records: prints its pid, or fails when none
 # is. Records of dead processes, of processes that are not Claude, and files that are not JSON are no answer.
