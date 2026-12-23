@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # What a team may be stalled on, read from what its sessions recorded and written to watch.json: no model, nothing installed, off until
-# somebody runs it. It types nothing, stops nothing and edits no other file: a script never speaks as the owner. From the hub's folder
+# somebody runs it. It stops nothing, and types nothing and edits no other file unless the owner switches the watch_continue_line option
+# on (below, continue_line): a script never speaks as the owner otherwise. From the hub's folder
 # it covers every project of the hub; from inside a project, that project's teams.
 #   hh-watch --once | --loop (a pass every 15 minutes) | --list [--json] | --line (the command to run; starts nothing)
 # Exit: 2 no hub or project here, 3 the state folder is tracked, 4 another watcher holds the lock, 64 usage.
@@ -67,10 +68,50 @@ live_sockets() {  # the addresses of the sessions running now
   done | jq -Rnc '[inputs]'
 }
 
+# The one line the watcher may type, when the owner's watch_continue_line option is on: into an agent's or orchestrator's pane (never the
+# hub's) whose turn ended on a usage limit whose reset time has passed. Once per session and reset time, one session a pass, under the
+# rotation's lock, and recorded before the first key; Enter only when the prompt holds the line and nothing has changed.
+CONTINUE_LINE="from the watcher, information: the usage limit's reset time has passed. Carry on with the task you were on."
+AFTER_RESET=60; CONTINUE_STILL=15; CONTINUE_WAIT=30   # seconds; the stillness is what a rotation asks
+continue_line() {  # continue_line <team root> <name> <pid> <session id> <reset> <transcript>: sets NOTE to what was done, for the list
+  local dir="$1/$HH_STATE_DIR/team/$2" rec lock
+  NOTE=""
+  rec="$dir/continued.json"; lock="$dir/rotate.lock"
+  if [ "$(hh_json_get "$rec" .session)" = "$4" ] && [ "$(hh_json_get "$rec" .resets_at)" = "$5" ]; then NOTE="; continue line already tried"; return; fi
+  mkdir -p "$dir" 2>/dev/null && hh_lock_try "$lock" "$(hh_holder_json $$)" || { NOTE="; continue line not sent: a rotation or a close is pending"; return; }
+  send_continue_line "$@"
+  hh_lock_release "$lock" $$
+}
+still_limited() {  # still_limited <team root> <name> <pid> <session id> <reset> <transcript>: nothing changed since the pass read it
+  local f
+  hh_team_agent_is "$1" "$2" || return 1
+  [ "$(hh_session_record "$3" .sessionId)" = "$4" ] && [ "$(hh_session_record "$3" .status)" = idle ] || return 1
+  f=$(hh_transcript_facts "$6" "" "" "[]") || return 1
+  [ "$(printf '%s' "$f" | jq -r '"\(.api.error // "") \(.api.resets // "")"')" = "rate_limit $5" ]
+}
+send_continue_line() {  # under the lock
+  local dir="$1/$HH_STATE_DIR/team/$2" rec socket pane rc
+  rec="$dir/continued.json"
+  socket=$(jq -r --arg a "$2" '[.agents[]? | select(.name == $a)][0].socket // empty' "$1/$HH_STATE_DIR/team.json" 2>/dev/null)
+  pane=$(jq -r --arg a "$2" '[.agents[]? | select(.name == $a)][0].pane // empty' "$1/$HH_STATE_DIR/team.json" 2>/dev/null)
+  wait_idle "$pane" "$CONTINUE_STILL" "$CONTINUE_WAIT" "$socket"; rc=$?
+  [ "$rc" -eq 0 ] && ! hh_pane_text "$pane" "$socket" | hh_pane_working_seconds >/dev/null && still_limited "$@" \
+    || { NOTE="; continue line not sent: the pane is not still at an empty prompt"; return; }
+  # not a directory or anything else mv would take as a place to put the record in
+  { [ ! -e "$rec" ] || [ -f "$rec" ]; } && jq -nc --arg s "$4" --arg r "$5" --arg at "$(hh_now)" '{session:$s, resets_at:$r, at:$at}' > "$rec.tmp$$" 2>/dev/null && mv "$rec.tmp$$" "$rec" \
+    || { rm -f "$rec.tmp$$"; NOTE="; continue line not sent: its record cannot be written"; return; }
+  TYPED=1
+  hh_tmux_on "$socket" send-keys -t "$pane" -l -- "$CONTINUE_LINE"
+  hh_pane_arrived "$pane" "$socket" "$CONTINUE_LINE" && still_limited "$@" \
+    || { NOTE="; continue line not sent: something changed while it was typed, so no Enter was pressed"; return; }
+  hh_tmux_on "$socket" send-keys -t "$pane" Enter
+  NOTE="; continue line sent"
+}
+
 # look <project> <name> <agent|orchestrator|hub> <pid> <source> <source time>: one session whose process is proven. Sets BUSY when it is
 # working, and leaves an orchestrator's idle minutes in QUIET for the hub's open tasks.
 look() {
-  local p="$1" a="$2" role="$3" pid="$4" source="$5" at="$6" sid status kind tp facts q cleared go
+  local p="$1" a="$2" role="$3" pid="$4" source="$5" at="$6" root="${7:-}" sid status kind tp facts q cleared go
   QUIET=""
   SESSIONS=$((SESSIONS + 1))
   if hh_bg_job "$pid"; then item "$p" "$a" unknown "unknown: a background job"; return; fi
@@ -86,7 +127,11 @@ look() {
 
   if [ "$(f .api.error)" = rate_limit ]; then
     local reset; reset=$(f .api.resets)
-    if [ -n "$reset" ]; then item "$p" "$a" limited "usage limit until $(date -r "$reset" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$reset" '+%Y-%m-%d %H:%M'); may run earlier if the login was changed" "$q" "$reset"
+    NOTE=""
+    if [ "$CONTINUE" = 1 ] && [ "$TYPED" = 0 ] && [ "$role" != hub ] && [ "$status" = idle ] && hh_is_number "$reset" && [ "$NOW" -gt $((reset + AFTER_RESET)) ]; then
+      continue_line "$root" "$a" "$pid" "$sid" "$reset" "$tp"
+    fi
+    if [ -n "$reset" ]; then item "$p" "$a" limited "usage limit until $(date -r "$reset" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$reset" '+%Y-%m-%d %H:%M'); may run earlier if the login was changed$NOTE" "$q" "$reset"
     else item "$p" "$a" limited "usage limit with no reset time" "$q"; fi
     return
   fi
@@ -149,7 +194,7 @@ team() {
       hh_is_agent_name "$name" || continue
       local role=agent; { [ "$r" = "$oroot" ] && [ "$name" = "$OAGENT" ]; } && role=orchestrator
       if ! hh_team_agent_is "$r" "$name"; then SESSIONS=$((SESSIONS + 1)); item "$p" "$name" unknown "unknown: its process or pane is not the one recorded"; continue; fi
-      look "$p" "$name" "$role" "$pid" "$(hh_json_get "$r/$HH_STATE_DIR/team/$name/session.json" .source)" "$(hh_json_get "$r/$HH_STATE_DIR/team/$name/session.json" .at)"
+      look "$p" "$name" "$role" "$pid" "$(hh_json_get "$r/$HH_STATE_DIR/team/$name/session.json" .source)" "$(hh_json_get "$r/$HH_STATE_DIR/team/$name/session.json" .at)" "$r"
       [ "$role" != orchestrator ] || OQUIET=$QUIET
     done 4< <(jq -r '.agents[]? | [.name, (.claude_pid // .pane_pid // "")] | join("\u001f")' "$r/$HH_STATE_DIR/team.json" 2>/dev/null)
   done
@@ -164,6 +209,7 @@ open_task() {  # open_task <project>: 0 when the hub holds one that is neither o
 pass() {
   local n home roots r hf pid
   NOW=$(/bin/date +%s); ITEMS=""; SESSIONS=0; UNKNOWN=0; SOCKETS=$(live_sockets)
+  TYPED=0; CONTINUE=0; [ "$(hh_option_saved watch_continue_line)" != true ] || CONTINUE=1
   if [ "$FORM" = project ]; then
     roots=(); while IFS= read -r r; do roots+=("$r"); done < <(hh_team_roots "$ROOT")
     team "$(basename "$ROOT")" "${roots[@]}"

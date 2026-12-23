@@ -1,8 +1,9 @@
 # The watcher (`hh-watch`)
 
 `hh-watch` looks for teams that may have stalled and lists what it saw. It uses no model, is not installed anywhere and
-is off until you run it. It **types nothing, stops nothing and edits no file but its own `watch.json`**: a line typed into
-a pane is recorded by Claude Code as yours, and a script never speaks as you. Somebody reads the list and decides.
+is off until you run it. It **stops nothing**, and unless you switch on the one line below it types nothing and edits no
+file but its own `watch.json`: a line typed into a pane is recorded by Claude Code as yours, and a script never speaks as
+you. Somebody reads the list and decides.
 
 ## Running it
 
@@ -37,6 +38,18 @@ Every line is what was seen, to check, not a proven debt. No message text is quo
 - **Unknown**: something that should be readable is missing or not understood (no session record or transcript, another
   process than the recorded one, a background job, a sender that matches no running session, as after the orchestrator
   restarted). Always listed.
+
+## The continue line (off by default)
+
+With the plugin option `watch_continue_line` on, a pass may type one fixed line into a session stopped by a usage limit:
+`from the watcher, information: the usage limit's reset time has passed. Carry on with the task you were on.`
+
+- Only an agent or an orchestrator. It is never typed into the hub's pane.
+- Only when the session's last entry is the limit, its reset time is more than a minute past, its record says it is idle,
+  the pane is the recorded one and has been still for 15 seconds at an empty prompt, and no rotation or close is pending.
+- A limited session with a background task running is listed but never continued.
+- Once per session and reset time (`team/<name>/continued.json`), one session a pass. Enter is pressed only if the prompt
+  holds the line and nothing changed while it was typed; otherwise the list says it was not sent, and nothing is cleared.
 
 ## What it misses
 
