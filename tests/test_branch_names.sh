@@ -58,6 +58,10 @@ hh_tmux kill-pane -t "$(printf '%s\n' "$OUT" | tail -1)" 2>/dev/null; sleep 0.5
 opts branch_pattern '('
 OUT=$(hh-spawn --respawn "$LEGACY" --still 2 --max-wait 15 2>&1); assert_status "...and an invalid pattern does not stop a respawn" $? 0
 opts
+hh_tmux kill-pane -t "$(printf '%s\n' "$OUT" | tail -1)" 2>/dev/null; sleep 0.5
+git -C "$r" worktree remove --force "$LEGACY_WT" && git -C "$r" branch -q -D Legacy_name || bad "could not take the old tree and branch away"
+OUT=$(hh-spawn --respawn "$LEGACY" --still 2 --max-wait 15 2>&1); assert_status "a respawn that has to make its tree again makes it under the recorded name" $? 0
+assert_eq "...on that branch" "$(git -C "$LEGACY_WT" rev-parse --abbrev-ref HEAD 2>&1)" "Legacy_name"
 # a second agent on a work tree that is already there makes no branch, so there is nothing to check
 OUT=$(hh-spawn --agent joiner --role "$T_TMP/impl.md" --rules "$T_TMP/RULES.md" --model sonnet --effort medium --mode auto --still 2 --max-wait 15 \
   --worktree "$LEGACY_WT" --branch Legacy_name --base main 2>&1); assert_status "a new agent joins an existing work tree whose branch has an old name" $? 0
